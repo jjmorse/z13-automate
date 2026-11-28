@@ -27,6 +27,8 @@ LOG_CAP_BYTES = 64 * 1024 * 1024
 LOG_READ_ATTEMPTS = 3
 DEFAULT_LOG = "~/.config/Claude/logs/main.log"
 CLAUDE_APP = "/usr/bin/claude-desktop"
+# logind reports the real path; /usr/bin/claude-desktop is a symlink to it
+CLAUDE_APPS = frozenset({CLAUDE_APP, "/usr/lib/claude-desktop/claude-desktop"})
 SWAYIDLE_HINT = "sudo pacman -S --needed swayidle"
 INHIBIT_CMD = [
     "busctl", "--user", "--json=short", "get-property",
@@ -234,7 +236,7 @@ def decide(now, idle, grace_until, inhibitions, activity, idle_seconds, cooldown
     if not inhibitions:
         return False, "no inhibitions (PowerDevil handles sleep)"
     for row in inhibitions:
-        if row.app != CLAUDE_APP:
+        if row.app not in CLAUDE_APPS:
             return False, f"blocked by {row.app}"
     if activity is None or not activity.history_ok:
         return False, "Claude log history too short"
@@ -332,7 +334,7 @@ class Monitor:
         self.prev_delta = delta
         inhibitions = read_inhibitions(self.deps.run) if self.idle else None
         activity = None
-        if self.idle and now >= self.grace_until and now >= self.cooldown_until and inhibitions and all(r.app == CLAUDE_APP for r in inhibitions):
+        if self.idle and now >= self.grace_until and now >= self.cooldown_until and inhibitions and all(r.app in CLAUDE_APPS for r in inhibitions):
             activity = read_activity(self.log_path, now, self.idle_seconds)
         suspend_now, reason = decide(now, self.idle, self.grace_until, inhibitions, activity, self.idle_seconds,
                                      self.cooldown_until)
