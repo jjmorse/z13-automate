@@ -4,13 +4,13 @@ This package suspends the machine after an hour without keyboard or mouse input,
 
 ## What was wrong
 
-Claude Desktop for Linux takes a five-minute keep-awake claim about every 30 minutes, even when nothing is happening. KDE shows it as a `sleep` inhibition from `/usr/bin/claude-desktop`. The claim is made during the app's credential rotation: the refresh is answered with a `get_device_info` tool call, which the keep-awake manager counts as activity. PowerDevil, KDE's power manager, resets its idle timers whenever an inhibition changes, and its suspend action does nothing while sleep is inhibited. So an idle-sleep timeout never fires while Claude Desktop is open with Remote Control on. The longest gap between claims is only about 22 to 27 minutes. The upstream report is at https://claudeissues.com/issue/89110-bug-claude-desktop-inhibits-sleep-in-linux-and-leaves-orphaned-processes-when-qu
+Claude Desktop for Linux takes a five-minute keep-awake claim about every 30 minutes, even when nothing is happening. KDE shows it as a `sleep` inhibition from `/usr/bin/claude-desktop`, or from its real path `/usr/lib/claude-desktop/claude-desktop` after a package update made `/usr/bin/claude-desktop` a symlink to it. The claim is made during the app's credential rotation: the refresh is answered with a `get_device_info` tool call, which the keep-awake manager counts as activity. PowerDevil, KDE's power manager, resets its idle timers whenever an inhibition changes, and its suspend action does nothing while sleep is inhibited. So an idle-sleep timeout never fires while Claude Desktop is open with Remote Control on. The longest gap between claims is only about 22 to 27 minutes. The upstream report is at https://claudeissues.com/issue/89110-bug-claude-desktop-inhibits-sleep-in-linux-and-leaves-orphaned-processes-when-qu
 
 ## How it works
 
 A user service watches keyboard and mouse input through `swayidle`, because KDE on Wayland does not report idle time any other way. When input has been idle for the timeout (default 3600 seconds), it suspends only if all of these hold:
 
-- KDE lists at least one inhibition, and every one is from `/usr/bin/claude-desktop`. An empty list is left to PowerDevil. Any other app, such as a game or a video, blocks the helper.
+- KDE lists at least one inhibition, and every one is from Claude Desktop, either `/usr/bin/claude-desktop` or its real path `/usr/lib/claude-desktop/claude-desktop`. An empty list is left to PowerDevil. Any other app, such as a game or a video, blocks the helper.
 - Claude Desktop's log (`~/.config/Claude/logs/main.log`) shows only rotation claims for the whole timeout. A Code turn, a manual hold, a remote tool call or any unrecognised keep-awake line counts as activity and postpones sleep.
 - The log covers the whole timeout, and the machine has not come out of sleep in the last 10 minutes.
 

@@ -29,6 +29,7 @@ T0 = datetime.datetime(2026, 10, 21, 20, 0, 0).timestamp()
 IDLE = 3600
 NOW = T0 + 7200
 CLAUDE_APP = helper.CLAUDE_APP
+CLAUDE_LIB_APP = "/usr/lib/claude-desktop/claude-desktop"
 DUE = "[remote-tools-device] rotation due — re-presenting credential in-band"
 HELD = "[remote-tools-device] keep-awake held (pss=0)"
 QUIET_300 = "[remote-tools-device] keep-awake released (quiet, held 300001ms)"
@@ -629,6 +630,19 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(self.decide(activity=helper.Activity(None, [], True)),
                          (True, "only Claude rotation claims for 3600s"))
 
+    def test_claude_desktop_real_path_is_claude(self):
+        row = helper.Inhibition("sleep", CLAUDE_LIB_APP, "Electron", "block", 3)
+        self.assertEqual(self.decide(inhibitions=[row]), (True, "only Claude rotation claims for 3600s"))
+
+    def test_mixed_claude_desktop_paths_are_claude(self):
+        row = helper.Inhibition("sleep", CLAUDE_LIB_APP, "Electron", "block", 3)
+        self.assertEqual(self.decide(inhibitions=[claude_row(), row]), (True, "only Claude rotation claims for 3600s"))
+
+    def test_lookalike_path_is_not_claude(self):
+        app = "/usr/lib/claude-desktop/claude-desktop-helper"
+        self.assertEqual(self.decide(inhibitions=[helper.Inhibition("sleep", app, "Electron", "block", 3)]),
+                         (False, f"blocked by {app}"))
+
     def test_history_is_checked_before_holds(self):
         activity = helper.Activity(NOW - 10, ["code_turn"], False)
         self.assertEqual(self.decide(activity=activity), (False, "Claude log history too short"))
@@ -783,6 +797,16 @@ class MonitorTest(TempDirTest):
         monitor.on_line("IDLE")
         monitor.evaluate()
         self.assertEqual(out, ["blocked by Steam"])
+
+    def test_claude_desktop_real_path_reads_the_log_and_suspends(self):
+        log = write_log(self.dir, "main.log", rotation_only_log())
+        runner = FakeRunner(inhibit_stdout=inhibit_json([["sleep", CLAUDE_LIB_APP, "Electron", "block", 3]]))
+        out = []
+        monitor, _clock = self.monitor(log, runner, out.append)
+        monitor.on_line("IDLE")
+        monitor.evaluate()
+        self.assertEqual(len(runner.suspend_calls()), 1)
+        self.assertIn("suspend: only Claude rotation claims for 3600s", out)
 
 
 class ServeTest(TempDirTest):
