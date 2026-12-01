@@ -181,7 +181,53 @@ class FakeSelector:
         return []
 
 
-def make_deps(runner, out, clock, spawn=None, which=None, selector=None):
+NO_POWERDEVIL = os.devnull
+
+
+def unexpected_sleep(seconds):
+    raise AssertionError(f"unexpected sleep({seconds})")
+
+
+class FakeSleep:
+    """Records each wait and runs one scripted action per wait; once the script runs out, the next wait raises KeyboardInterrupt so a loop cannot run forever."""
+
+    def __init__(self, actions=()):
+        self.actions = list(actions)
+        self.waits = []
+
+    def __call__(self, seconds):
+        self.waits.append(seconds)
+        if not self.actions:
+            raise KeyboardInterrupt
+        action = self.actions.pop(0)
+        if action is not None:
+            action()
+
+
+class SettingChangeSelector(FakeSelector):
+    """A FakeSelector whose first wait runs an action first, such as rewriting the PowerDevil file."""
+
+    def __init__(self, action):
+        super().__init__([False])
+        self.action = action
+
+    def select(self, timeout):
+        if self.action is not None:
+            action, self.action = self.action, None
+            action()
+        return super().select(timeout)
+
+
+def powerdevil_lines(action="1", timeout="10800"):
+    lines = ["[AC][SuspendAndShutdown]"]
+    if action is not None:
+        lines.append(f"AutoSuspendAction={action}")
+    if timeout is not None:
+        lines.append(f"AutoSuspendIdleTimeoutSec={timeout}")
+    return lines
+
+
+def make_deps(runner, out, clock, spawn=None, which=None, selector=None, powerdevil=NO_POWERDEVIL, sleep=unexpected_sleep):
     return helper.Deps(
         run=runner,
         spawn=spawn or FakeSpawn(FakeStream([])),
@@ -190,6 +236,8 @@ def make_deps(runner, out, clock, spawn=None, which=None, selector=None):
         selector_factory=lambda: selector or FakeSelector([]),
         out=out,
         reader=lambda stream: stream.read_chunk,
+        powerdevil_path=powerdevil,
+        sleep=sleep,
     )
 
 
@@ -914,7 +962,7 @@ class MainTest(TempDirTest):
         parser = helper.build_parser()
         args = parser.parse_args([])
         self.assertEqual((args.idle_seconds, args.poll_seconds, args.log, args.dry_run, args.explain),
-                         (3600, 60, None, False, False))
+                         (None, 60, None, False, False))
         with contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as ctx:
                 parser.parse_args(["--idle-seconds", "0"])
@@ -925,6 +973,230 @@ class MainTest(TempDirTest):
             with self.assertRaises(SystemExit) as ctx:
                 helper.build_parser().parse_args(["-h"])
         self.assertEqual(ctx.exception.code, 0)
+
+
+class PowerDevilParseTest(TempDirTest):
+    def read(self, lines):
+        return helper.read_powerdevil(write_log(self.dir, "powerdevilrc", lines))
+
+    def test_timeout_is_read_from_the_ac_section(self):
+        self.assertEqual(self.read(powerdevil_lines(timeout="10800")), (10800, True))
+
+    def test_auto_suspend_action_other_than_1_means_no_suspend(self):
+        for action in ("0", "2"):
+            with self.subTest(action=action):
+                self.assertEqual(self.read(powerdevil_lines(action=action)), (None, True))
+
+    def test_missing_auto_suspend_action_still_uses_the_timeout(self):
+        self.assertEqual(self.read(powerdevil_lines(action=None)), (10800, True))
+
+    def test_missing_file_falls_back(self):
+        path = os.path.join(self.dir, "powerdevilrc")
+        self.assertEqual(helper.read_powerdevil(path), (3600, False))
+
+    def test_unreadable_path_falls_back(self):
+        path = os.path.join(self.dir, "powerdevilrc")
+        os.mkdir(path)
+        self.assertEqual(helper.read_powerdevil(path), (3600, False))
+
+    def test_missing_section_falls_back(self):
+        self.assertEqual(self.read(["[Battery][SuspendAndShutdown]", "AutoSuspendAction=1",
+                                    "AutoSuspendIdleTimeoutSec=300"]), (3600, False))
+
+    def test_only_the_ac_section_is_used(self):
+        battery = ["[Battery][SuspendAndShutdown]", "AutoSuspendAction=1", "AutoSuspendIdleTimeoutSec=300"]
+        self.assertEqual(self.read(battery + powerdevil_lines(timeout="10800")), (10800, True))
+        battery_off = ["[Battery][SuspendAndShutdown]", "AutoSuspendAction=0"]
+        self.assertEqual(self.read(battery_off + powerdevil_lines(timeout="10800")), (10800, True))
+        self.assertEqual(self.read(battery + powerdevil_lines(timeout=None)), (3600, False))
+
+    def test_missing_key_falls_back(self):
+        self.assertEqual(self.read(powerdevil_lines(timeout=None)), (3600, False))
+
+    def test_invalid_timeouts_fall_back(self):
+        for value in ("abc", "0", "-5", "1e3", "", "10800%"):
+            with self.subTest(value=value):
+                self.assertEqual(self.read(powerdevil_lines(timeout=value)), (3600, False))
+
+    def test_key_names_are_case_sensitive(self):
+        self.assertEqual(self.read(["[AC][SuspendAndShutdown]", "autosuspendidletimeoutsec=10800"]), (3600, False))
+
+    def test_values_are_not_interpolated(self):
+        self.assertEqual(self.read(["[AC][SuspendAndShutdown]", "AutoSuspendIdleTimeoutSec=%(missing)s"]), (3600, False))
+
+    def test_file_without_a_section_header_falls_back(self):
+        self.assertEqual(self.read(["AutoSuspendIdleTimeoutSec=10800"]), (3600, False))
+
+    def test_read_powerdevil_timeout_returns_only_the_value(self):
+        path = write_log(self.dir, "powerdevilrc", powerdevil_lines(timeout="10800"))
+        self.assertEqual(helper.read_powerdevil_timeout(path), 10800)
+        path = write_log(self.dir, "powerdevilrc", powerdevil_lines(action="0"))
+        self.assertIsNone(helper.read_powerdevil_timeout(path))
+        self.assertEqual(helper.read_powerdevil_timeout(os.path.join(self.dir, "missing")), 3600)
+
+    def test_xdg_config_home_is_used_when_absolute(self):
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.dir}):
+            self.assertEqual(helper.powerdevil_path(), os.path.join(self.dir, "powerdevilrc"))
+
+    def test_relative_xdg_config_home_is_ignored(self):
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "relative", "HOME": self.dir}):
+            self.assertEqual(helper.powerdevil_path(), os.path.join(self.dir, ".config", "powerdevilrc"))
+
+    def test_default_path_is_under_home_config(self):
+        with mock.patch.dict(os.environ, {"HOME": self.dir}):
+            os.environ.pop("XDG_CONFIG_HOME", None)
+            self.assertEqual(helper.powerdevil_path(), os.path.join(self.dir, ".config", "powerdevilrc"))
+
+
+class PowerDevilMainTest(TempDirTest):
+    def run_main(self, args, powerdevil=None, selector=None, which=None, sleep=unexpected_sleep):
+        """Run main with a temporary PowerDevil file (absent when powerdevil is None), a fake swayidle and a temporary log."""
+        path = os.path.join(self.dir, "powerdevilrc")
+        if powerdevil is not None:
+            write_log(self.dir, "powerdevilrc", powerdevil)
+        log = write_log(self.dir, "main.log", rotation_only_log())
+        out, runner, spawn = [], FakeRunner(), FakeSpawn(FakeStream([]))
+        deps = make_deps(runner, out.append, FakeTime(), spawn=spawn, which=which, selector=selector,
+                         powerdevil=path, sleep=sleep)
+        result = helper.main(["--log", log] + args, deps)
+        return result, out, runner, spawn
+
+    def rewrite(self, lines):
+        return lambda: write_log(self.dir, "powerdevilrc", lines)
+
+    def test_idle_seconds_overrides_powerdevil(self):
+        result, out, _runner, spawn = self.run_main(["--idle-seconds", "300"],
+                                                    powerdevil=powerdevil_lines(timeout="10800"))
+        self.assertEqual(result, 1)
+        self.assertEqual(spawn.calls[0][0][:3], ["swayidle", "timeout", "300"])
+        self.assertIn("idle timeout: 300 s (from --idle-seconds)", out)
+
+    def test_idle_seconds_overrides_a_suspend_off_setting(self):
+        result, _out, _runner, spawn = self.run_main(["--idle-seconds", "300"],
+                                                     powerdevil=powerdevil_lines(action="0"))
+        self.assertEqual(result, 1)
+        self.assertEqual(spawn.calls[0][0][2], "300")
+
+    def test_powerdevil_timeout_is_used_at_startup(self):
+        result, out, _runner, spawn = self.run_main([], powerdevil=powerdevil_lines(timeout="10800"),
+                                                    selector=FakeSelector([]))
+        self.assertEqual(result, 1)
+        self.assertEqual(spawn.calls[0][0][2], "10800")
+        self.assertIn("idle timeout: 10800 s (from PowerDevil)", out)
+
+    def test_unreadable_powerdevil_uses_the_default_and_says_so(self):
+        _result, out, _runner, spawn = self.run_main([])
+        self.assertEqual(spawn.calls[0][0][2], "3600")
+        self.assertIn("idle timeout: 3600 s (default, PowerDevil setting unreadable)", out)
+
+    def test_suspend_off_never_spawns_swayidle_and_keeps_waiting(self):
+        sleep = FakeSleep([None, None])
+        result, out, runner, spawn = self.run_main([], powerdevil=powerdevil_lines(action="0"), sleep=sleep)
+        self.assertEqual(result, 0)
+        self.assertEqual(spawn.calls, [])
+        self.assertEqual(runner.suspend_calls(), [])
+        self.assertEqual(sleep.waits, [60, 60, 60])
+        self.assertEqual(out.count("PowerDevil does not suspend on AC; not suspending"), 1)
+
+    def test_suspend_off_does_not_need_swayidle(self):
+        sleep = FakeSleep([self.rewrite(powerdevil_lines(timeout="1800"))])
+        result, out, _runner, spawn = self.run_main([], powerdevil=powerdevil_lines(action="0"),
+                                                    which=lambda name: None, sleep=sleep)
+        self.assertEqual(result, 3)
+        self.assertFalse(any("swayidle is not installed" in msg for msg in out))
+        self.assertEqual(spawn.calls, [])
+
+    def test_suspend_off_exits_3_when_the_setting_changes(self):
+        sleep = FakeSleep([self.rewrite(powerdevil_lines(timeout="1800"))])
+        result, out, _runner, spawn = self.run_main([], powerdevil=powerdevil_lines(action="0"), sleep=sleep)
+        self.assertEqual(result, 3)
+        self.assertEqual(sleep.waits, [60])
+        self.assertIn("PowerDevil sleep timeout changed from none to 1800 s; restarting", out)
+        self.assertEqual(spawn.calls, [])
+
+    def test_swayidle_missing_with_suspend_on_still_exits_2(self):
+        result, _out, _runner, spawn = self.run_main([], powerdevil=powerdevil_lines(timeout="10800"),
+                                                     which=lambda name: None)
+        self.assertEqual(result, 2)
+        self.assertEqual(spawn.calls, [])
+
+    def test_timer_change_while_running_exits_3_and_stops_swayidle(self):
+        selector = SettingChangeSelector(self.rewrite(powerdevil_lines(timeout="1800")))
+        result, out, _runner, spawn = self.run_main([], powerdevil=powerdevil_lines(timeout="10800"),
+                                                    selector=selector)
+        self.assertEqual(result, 3)
+        self.assertEqual(selector.timeouts, [60])
+        self.assertIn("PowerDevil sleep timeout changed from 10800 s to 1800 s; restarting", out)
+        self.assertTrue(spawn.proc.terminated)
+
+    def test_unchanged_timer_keeps_serving(self):
+        result, out, _runner, _spawn = self.run_main([], powerdevil=powerdevil_lines(timeout="10800"),
+                                                     selector=FakeSelector([False, False]))
+        self.assertEqual(result, 1)
+        self.assertFalse(any("changed" in msg for msg in out))
+
+    def test_timer_changes_are_ignored_when_idle_seconds_is_given(self):
+        selector = SettingChangeSelector(self.rewrite(powerdevil_lines(timeout="1800")))
+        result, out, _runner, _spawn = self.run_main(["--idle-seconds", "300"],
+                                                     powerdevil=powerdevil_lines(timeout="10800"),
+                                                     selector=selector)
+        self.assertEqual(result, 1)
+        self.assertFalse(any("changed" in msg for msg in out))
+
+
+class PowerDevilServeTest(TempDirTest):
+    def test_serve_returns_3_when_the_timer_changed(self):
+        log = write_log(self.dir, "main.log", rotation_only_log())
+        powerdevil = write_log(self.dir, "powerdevilrc", powerdevil_lines(timeout="1800"))
+        out = []
+        deps = make_deps(FakeRunner(), out.append, FakeTime(), powerdevil=powerdevil)
+        monitor = helper.Monitor(10800, log, deps, follow_setting=True)
+        result = helper.serve(monitor, FakeStream([]).read_chunk, FakeSelector([False]), 60)
+        self.assertEqual(result, 3)
+        self.assertIn("PowerDevil sleep timeout changed from 10800 s to 1800 s; restarting", out)
+
+    def test_serve_keeps_running_when_the_timer_is_unchanged(self):
+        log = write_log(self.dir, "main.log", rotation_only_log())
+        powerdevil = write_log(self.dir, "powerdevilrc", powerdevil_lines(timeout="10800"))
+        out = []
+        deps = make_deps(FakeRunner(), out.append, FakeTime(), powerdevil=powerdevil)
+        monitor = helper.Monitor(10800, log, deps, follow_setting=True)
+        result = helper.serve(monitor, FakeStream([]).read_chunk, FakeSelector([False, False]), 60)
+        self.assertEqual(result, 1)
+        self.assertFalse(any("changed" in msg for msg in out))
+
+    def test_serve_ignores_the_timer_when_the_timeout_was_given(self):
+        log = write_log(self.dir, "main.log", rotation_only_log())
+        powerdevil = write_log(self.dir, "powerdevilrc", powerdevil_lines(timeout="1800"))
+        out = []
+        deps = make_deps(FakeRunner(), out.append, FakeTime(), powerdevil=powerdevil)
+        monitor = helper.Monitor(10800, log, deps)
+        result = helper.serve(monitor, FakeStream([]).read_chunk, FakeSelector([False]), 60)
+        self.assertEqual(result, 1)
+        self.assertFalse(any("changed" in msg for msg in out))
+
+
+class PowerDevilExplainTest(TempDirTest):
+    def test_explain_shows_the_powerdevil_timeout_and_its_source(self):
+        log = write_log(self.dir, "main.log", rotation_only_log())
+        powerdevil = write_log(self.dir, "powerdevilrc", powerdevil_lines(timeout="10800"))
+        out, runner, spawn = [], FakeRunner(), FakeSpawn(FakeStream([]))
+        deps = make_deps(runner, out.append, FakeTime(), spawn=spawn, powerdevil=powerdevil)
+        self.assertEqual(helper.main(["--explain", "--log", log], deps), 0)
+        self.assertIn("idle timeout: 10800 s (from PowerDevil)", out)
+        self.assertEqual(spawn.calls, [])
+        self.assertEqual(runner.suspend_calls(), [])
+
+    def test_explain_with_suspend_off_says_it_would_not_suspend(self):
+        log = write_log(self.dir, "main.log", rotation_only_log())
+        powerdevil = write_log(self.dir, "powerdevilrc", powerdevil_lines(action="0"))
+        out, runner, spawn = [], FakeRunner(), FakeSpawn(FakeStream([]))
+        deps = make_deps(runner, out.append, FakeTime(), spawn=spawn, powerdevil=powerdevil)
+        self.assertEqual(helper.main(["--explain", "--log", log], deps), 0)
+        self.assertIn("idle timeout: none (PowerDevil does not suspend on AC)", out)
+        self.assertIn("decision: would not suspend: PowerDevil does not suspend on AC", out)
+        self.assertEqual(runner.calls, [])
+        self.assertEqual(spawn.calls, [])
 
 
 if __name__ == "__main__":

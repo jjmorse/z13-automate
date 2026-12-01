@@ -3,6 +3,7 @@
 
 import argparse
 import bisect
+import configparser
 import datetime
 import json
 import os
@@ -30,6 +31,12 @@ CLAUDE_APP = "/usr/bin/claude-desktop"
 # logind reports the real path; /usr/bin/claude-desktop is a symlink to it
 CLAUDE_APPS = frozenset({CLAUDE_APP, "/usr/lib/claude-desktop/claude-desktop"})
 SWAYIDLE_HINT = "sudo pacman -S --needed swayidle"
+POWERDEVIL_FILE = "powerdevilrc"
+# configparser reads the header [AC][SuspendAndShutdown] as one section with this name
+POWERDEVIL_SECTION = "AC][SuspendAndShutdown"
+FROM_OVERRIDE = "from --idle-seconds"
+FROM_POWERDEVIL = "from PowerDevil"
+FROM_FALLBACK = "default, PowerDevil setting unreadable"
 INHIBIT_CMD = [
     "busctl", "--user", "--json=short", "get-property",
     "org.kde.Solid.PowerManagement.PolicyAgent", "/org/kde/Solid/PowerManagement/PolicyAgent",
@@ -59,7 +66,7 @@ MANUAL_RELEASED_RE = re.compile(r"\[keep-awake\] session (\S+) manual hold relea
 Inhibition = namedtuple("Inhibition", "what app reason mode flags")
 Activity = namedtuple("Activity", "last_real open_holds history_ok")
 Clocks = namedtuple("Clocks", "now boot mono")
-Deps = namedtuple("Deps", "run spawn which clocks selector_factory out reader")
+Deps = namedtuple("Deps", "run spawn which clocks selector_factory out reader powerdevil_path sleep")
 READ_BYTES = 4096
 
 
@@ -79,7 +86,7 @@ def pipe_reader(stream):
 def default_deps():
     return Deps(subprocess.run, subprocess.Popen, shutil.which,
                 Clocks(time.time, boot_clock, time.monotonic),
-                selectors.DefaultSelector, emit, pipe_reader)
+                selectors.DefaultSelector, emit, pipe_reader, powerdevil_path(), time.sleep)
 
 
 def update_grace(prev_delta, delta, now, grace_until):
@@ -308,12 +315,70 @@ def call_suspend(run, out):
     return True
 
 
+def powerdevil_path():
+    """Return the PowerDevil config file, in XDG_CONFIG_HOME when that is an absolute path."""
+    base = os.environ.get("XDG_CONFIG_HOME", "")
+    if not os.path.isabs(base):
+        base = os.path.expanduser("~/.config")
+    return os.path.join(base, POWERDEVIL_FILE)
+
+
+def read_powerdevil(path):
+    """Return (timeout, from_setting) for the AC suspend timer: timeout is None when PowerDevil does not suspend on AC, and from_setting is False when IDLE_SECONDS is used because the file, section or value is missing or invalid. Never raises."""
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.optionxform = str
+    try:
+        with open(path, encoding="utf-8") as handle:
+            parser.read_file(handle)
+    except (OSError, UnicodeDecodeError, configparser.Error):
+        return IDLE_SECONDS, False
+    if not parser.has_section(POWERDEVIL_SECTION):
+        return IDLE_SECONDS, False
+    action = parser.get(POWERDEVIL_SECTION, "AutoSuspendAction", fallback=None)
+    if action is not None and action != "1":
+        return None, True
+    try:
+        seconds = int(parser.get(POWERDEVIL_SECTION, "AutoSuspendIdleTimeoutSec", fallback=""))
+    except ValueError:
+        return IDLE_SECONDS, False
+    if seconds < 1:
+        return IDLE_SECONDS, False
+    return seconds, True
+
+
+def read_powerdevil_timeout(path):
+    """Return the AC suspend timeout in seconds, None when PowerDevil does not suspend on AC, or IDLE_SECONDS when it cannot be read."""
+    return read_powerdevil(path)[0]
+
+
+def timeout_text(seconds):
+    return "none" if seconds is None else f"{seconds} s"
+
+
+def timeout_changed(in_use, deps):
+    """Log and return True when the PowerDevil AC timer no longer matches in_use."""
+    timeout = read_powerdevil_timeout(deps.powerdevil_path)
+    if timeout == in_use:
+        return False
+    deps.out(f"PowerDevil sleep timeout changed from {timeout_text(in_use)} to {timeout_text(timeout)}; restarting")
+    return True
+
+
+def wait_while_off(deps, poll_seconds):
+    """Keep running without swayidle while PowerDevil does not suspend on AC; return 3 when its setting changes."""
+    while True:
+        deps.sleep(poll_seconds)
+        if timeout_changed(None, deps):
+            return 3
+
+
 class Monitor:
-    def __init__(self, idle_seconds, log_path, deps, dry_run=False):
+    def __init__(self, idle_seconds, log_path, deps, dry_run=False, follow_setting=False):
         self.idle_seconds = idle_seconds
         self.log_path = log_path
         self.deps = deps
         self.dry_run = dry_run
+        self.follow_setting = follow_setting
         self.idle = False
         self.grace_until = 0.0
         self.cooldown_until = 0.0
@@ -325,6 +390,10 @@ class Monitor:
             self.idle = True
         elif line == "RESUME":
             self.idle = False
+
+    def setting_changed(self):
+        """Return True when the timeout follows PowerDevil and that setting has changed since start."""
+        return self.follow_setting and timeout_changed(self.idle_seconds, self.deps)
 
     def evaluate(self):
         clocks = self.deps.clocks
@@ -363,7 +432,7 @@ class LineSplitter:
 
 
 def serve(monitor, read_chunk, selector, poll_seconds):
-    """Evaluate after each wake, once every complete swayidle line in it is applied; return 1 when swayidle closes its output."""
+    """Evaluate after each wake, once every complete swayidle line in it is applied; return 1 when swayidle closes its output, or 3 when the PowerDevil timer changed."""
     splitter = LineSplitter()
     while True:
         if selector.select(poll_seconds):
@@ -373,10 +442,17 @@ def serve(monitor, read_chunk, selector, poll_seconds):
             for line in splitter.feed(chunk):
                 monitor.on_line(line)
         monitor.evaluate()
+        if monitor.setting_changed():
+            return 3
 
 
-def explain(log_path, idle_seconds, deps):
+def explain(log_path, idle_seconds, label, deps):
     """Print the inputs and one decision, assuming idle with no grace period; never spawns swayidle or suspends."""
+    if idle_seconds is None:
+        deps.out("idle timeout: none (PowerDevil does not suspend on AC)")
+        deps.out("decision: would not suspend: PowerDevil does not suspend on AC")
+        return 0
+    deps.out(f"idle timeout: {idle_seconds} s ({label})")
     now = deps.clocks.now()
     lines, files, read_ok = read_claude_logs(log_path)
     activity = analyse(lines, now, idle_seconds, read_ok)
@@ -415,8 +491,8 @@ def positive_int(text):
 
 def build_parser():
     parser = argparse.ArgumentParser(description="Suspend after idle when only Claude Desktop's rotation claims block sleep.")
-    parser.add_argument("--idle-seconds", type=positive_int, default=IDLE_SECONDS,
-                        help="idle time before suspend (default %(default)s)")
+    parser.add_argument("--idle-seconds", type=positive_int, default=None,
+                        help="idle time before suspend (default: the PowerDevil AC timer)")
     parser.add_argument("--poll-seconds", type=positive_int, default=POLL_SECONDS,
                         help="evaluation interval in seconds (default %(default)s)")
     parser.add_argument("--log", help="Claude main.log path (default ~/.config/Claude/logs/main.log)")
@@ -425,20 +501,36 @@ def build_parser():
     return parser
 
 
+def resolve_timeout(given, path):
+    """Return (timeout, label): the --idle-seconds value when given, else the PowerDevil AC timer; a None timeout means PowerDevil does not suspend on AC."""
+    if given is not None:
+        return given, FROM_OVERRIDE
+    timeout, from_setting = read_powerdevil(path)
+    return timeout, (FROM_POWERDEVIL if from_setting else FROM_FALLBACK)
+
+
 def main(argv=None, deps=None):
     deps = deps or default_deps()
     args = build_parser().parse_args(argv)
     log_path = os.path.expanduser(args.log or DEFAULT_LOG)
+    timeout, label = resolve_timeout(args.idle_seconds, deps.powerdevil_path)
     if args.explain:
-        return explain(log_path, args.idle_seconds, deps)
+        return explain(log_path, timeout, label, deps)
+    if timeout is None:
+        deps.out("PowerDevil does not suspend on AC; not suspending")
+        try:
+            return wait_while_off(deps, args.poll_seconds)
+        except KeyboardInterrupt:
+            return 0
     if deps.which("swayidle") is None:
         deps.out(f"swayidle is not installed; install it with: {SWAYIDLE_HINT}")
         return 2
-    proc = deps.spawn(["swayidle", "timeout", str(args.idle_seconds), "echo IDLE", "resume", "echo RESUME"],
+    deps.out(f"idle timeout: {timeout} s ({label})")
+    proc = deps.spawn(["swayidle", "timeout", str(timeout), "echo IDLE", "resume", "echo RESUME"],
                       stdout=subprocess.PIPE, bufsize=0)
     selector = deps.selector_factory()
     selector.register(proc.stdout, selectors.EVENT_READ)
-    monitor = Monitor(args.idle_seconds, log_path, deps, args.dry_run)
+    monitor = Monitor(timeout, log_path, deps, args.dry_run, follow_setting=args.idle_seconds is None)
     try:
         return serve(monitor, deps.reader(proc.stdout), selector, args.poll_seconds)
     except KeyboardInterrupt:
