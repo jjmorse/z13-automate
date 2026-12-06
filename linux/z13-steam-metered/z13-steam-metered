@@ -6,6 +6,7 @@
 set -uo pipefail
 
 TABLE=z13_steam_metered
+IP_CMD=${Z13_STEAM_METERED_IP:-ip}
 NMCLI=${Z13_STEAM_METERED_NMCLI:-nmcli}
 NFT=${Z13_STEAM_METERED_NFT:-nft}
 RUNUSER=${Z13_STEAM_METERED_RUNUSER:-runuser}
@@ -21,19 +22,62 @@ RUN_AS=${Z13_STEAM_METERED_EUID:-$EUID}
 DESKTOP_USER=""
 DESKTOP_HOME=""
 STEAM_DIR=""
+STEAM_ROOTS=()
 DEVICE=""
+ROUTE_DEVICE=""
 METER_VALUE=""
 METERED=0
 ROOT_STEAM=0
 RULE_PATHS=()
-declare -A STEAM_SEEN=() CG_COUNT=() CG_COMMS=()
+DEV_NAMES=()
+DEV_TYPES=()
+DEV_STATES=()
+declare -A STEAM_SEEN=() CG_COUNT=() CG_COMMS=() OTHER_COMMS=()
 
 log() { echo "z13-steam-metered: $*"; }
 warn() { echo "z13-steam-metered: warning: $*" >&2; }
 fail() { echo "z13-steam-metered: error: $*" >&2; exit 1; }
 
-# Finds the desktop user, the passwd entry for DESKTOP_UID, and the Steam folder under that user's home.
-# Both user variables stay empty when there is no such entry; then Steam is matched by process name only.
+# Prints its arguments joined with ", ".
+join_list() {
+    local out="" item
+    for item in "$@"; do
+        out+="$item, "
+    done
+    out=${out%, }
+    printf '%s' "$out"
+}
+
+# Prints the first line of a file in STATE_DIR, or nothing when the file is missing.
+state_read() {
+    local value=""
+    read -r value 2>/dev/null < "$STATE_DIR/$1" || value=""
+    printf '%s' "$value"
+}
+
+# Writes one line to a file in STATE_DIR. An empty value removes the file. A failure is only a warning.
+state_write() {
+    if [ -z "$2" ]; then
+        rm -f "$STATE_DIR/$1" 2>/dev/null
+        return 0
+    fi
+    if mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s\n' "$2" > "$STATE_DIR/$1" 2>/dev/null; then
+        return 0
+    fi
+    warn "could not save $1 in $STATE_DIR"
+}
+
+# Prints the block state saved by the last run: blocked, or open when nothing is saved.
+saved_state() {
+    if [ "$(state_read state)" = blocked ]; then
+        echo blocked
+    else
+        echo open
+    fi
+}
+
+# Finds the desktop user (the passwd entry for DESKTOP_UID) and the Steam folders. Without a desktop user,
+# notifications are off and Steam is matched by process name and by executable folder only where a folder is known.
 lookup_desktop_user() {
     local name pass uid gid gecos home shell
     DESKTOP_USER=""
@@ -54,21 +98,122 @@ lookup_desktop_user() {
     else
         STEAM_DIR=""
     fi
+    STEAM_ROOTS=()
+    if [ -n "$STEAM_DIR" ]; then
+        STEAM_ROOTS+=("${STEAM_DIR%/}/")
+        read_library_roots
+    fi
 }
 
-# Sets DEVICE (the first connected device), METER_VALUE (its GENERAL.METERED) and METERED (1 when that starts with yes).
-# Returns 1 when nmcli cannot answer, so the caller leaves the block as it is.
+# Adds the steamapps folder of every Steam library listed in libraryfolders.vdf to STEAM_ROOTS.
+read_library_roots() {
+    local vdf="${STEAM_DIR%/}/steamapps/libraryfolders.vdf" line lib
+    local re='^[[:space:]]*"path"[[:space:]]+"(.+)"[[:space:]]*$'
+    if ! [ -r "$vdf" ]; then
+        return 0
+    fi
+    while IFS= read -r line; do
+        if [[ $line =~ $re ]]; then
+            lib=${BASH_REMATCH[1]%/}
+            if [ -n "$lib" ]; then
+                STEAM_ROOTS+=("$lib/steamapps/")
+            fi
+        fi
+    done < "$vdf"
+}
+
+# Returns 0 when an executable path lies under the Steam folder or under a Steam library's steamapps folder.
+in_steam_roots() {
+    local root
+    for root in "${STEAM_ROOTS[@]}"; do
+        case "$1" in
+            "$root"*) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# Returns 0 for process names that belong to Steam or its runtime, even when their executable is outside Steam's folders.
+steam_comm() {
+    case "$1" in
+        steam|steamwebhelper|reaper|bash|pv-adverb|srt-bwrap|srt-client-cont|srt-logger|x86_64-linux-gn) return 0 ;;
+    esac
+    return 1
+}
+
+# Fills DEV_NAMES, DEV_TYPES and DEV_STATES from nmcli, in its order. Returns 1 when nmcli cannot answer.
+device_list() {
+    local out line rest
+    DEV_NAMES=()
+    DEV_TYPES=()
+    DEV_STATES=()
+    out=$("$NMCLI" -t -f DEVICE,TYPE,STATE device 2>/dev/null) || return 1
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        DEV_STATES+=("${line##*:}")
+        rest=${line%:*}
+        DEV_TYPES+=("${rest##*:}")
+        DEV_NAMES+=("${rest%:*}")
+    done <<< "$out"
+    return 0
+}
+
+# Prints the device of the default route to 1.1.1.1, or nothing when there is no such route.
+default_route_device() {
+    local out i
+    local -a words
+    out=$("$IP_CMD" route get 1.1.1.1 2>/dev/null) || return 0
+    read -ra words <<< "$out"
+    for ((i = 0; i < ${#words[@]} - 1; i++)); do
+        if [ "${words[i]}" = dev ]; then
+            echo "${words[i+1]}"
+            return 0
+        fi
+    done
+    return 0
+}
+
+# Returns 0 when the named device is connected and is a wifi or ethernet device that is not a tunnel.
+is_plain_link() {
+    local name=$1 i
+    case "$name" in
+        tailscale*|tun*|wg*) return 1 ;;
+    esac
+    for i in "${!DEV_NAMES[@]}"; do
+        if [ "${DEV_NAMES[i]}" = "$name" ]; then
+            case "${DEV_TYPES[i]}" in
+                wifi|ethernet) ;;
+                *) return 1 ;;
+            esac
+            case "${DEV_STATES[i]}" in
+                connected*) return 0 ;;
+                *) return 1 ;;
+            esac
+        fi
+    done
+    return 1
+}
+
+# Sets DEVICE, METER_VALUE and METERED. DEVICE is the default route's device when that is a connected wifi or
+# ethernet device, otherwise the first connected wifi or ethernet device. METERED is 1 when GENERAL.METERED starts with yes.
+# DEVICE stays empty when no such device is connected. Returns 1 when nmcli cannot answer.
 metered_check() {
-    local out line
+    local i
     DEVICE=""
     METER_VALUE=""
     METERED=0
-    out=$("$NMCLI" -t -f DEVICE,STATE device 2>/dev/null) || return 1
-    while IFS= read -r line; do
-        case "${line##*:}" in
-            connected*) DEVICE=${line%:*}; break ;;
-        esac
-    done <<< "$out"
+    device_list || return 1
+    ROUTE_DEVICE=$(default_route_device)
+    if [ -n "$ROUTE_DEVICE" ] && is_plain_link "$ROUTE_DEVICE"; then
+        DEVICE=$ROUTE_DEVICE
+    else
+        for i in "${!DEV_NAMES[@]}"; do
+            if is_plain_link "${DEV_NAMES[i]}"; then
+                DEVICE=${DEV_NAMES[i]}
+                break
+            fi
+        done
+    fi
     if [ -z "$DEVICE" ]; then
         return 0
     fi
@@ -80,13 +225,15 @@ metered_check() {
 }
 
 # Reads every process under PROC_ROOT. Sets STEAM_SEEN (cgroup paths holding a Steam process), CG_COUNT and CG_COMMS
-# (per cgroup: process count and process names), all keyed by the cgroup path without its leading slash.
+# (per cgroup: process count and process names) and OTHER_COMMS (per cgroup: names of processes that are neither
+# Steam nor its runtime), all keyed by the cgroup path without its leading slash.
 # A Steam process in the root cgroup sets ROOT_STEAM, because the root cgroup cannot be blocked.
 scan_processes() {
     local dir pid comm is_steam exe line raw cg
     STEAM_SEEN=()
     CG_COUNT=()
     CG_COMMS=()
+    OTHER_COMMS=()
     ROOT_STEAM=0
     for dir in "$PROC_ROOT"/[0-9]*; do
         pid=${dir##*/}
@@ -97,17 +244,14 @@ scan_processes() {
             continue
         fi
         is_steam=0
-        case "$comm" in
-            steam|steamwebhelper) is_steam=1 ;;
-            *)
-                if [ -n "$STEAM_DIR" ]; then
-                    exe=$(readlink "$dir/exe" 2>/dev/null)
-                    case "$exe" in
-                        "$STEAM_DIR"/*) is_steam=1 ;;
-                    esac
-                fi
-                ;;
-        esac
+        if [ "$comm" = steam ] || [ "$comm" = steamwebhelper ]; then
+            is_steam=1
+        elif [ "${#STEAM_ROOTS[@]}" -gt 0 ]; then
+            exe=$(readlink "$dir/exe" 2>/dev/null)
+            if [ -n "$exe" ] && in_steam_roots "$exe"; then
+                is_steam=1
+            fi
+        fi
         raw=""
         while IFS= read -r line; do
             case "$line" in
@@ -128,6 +272,8 @@ scan_processes() {
         CG_COMMS[$cg]+="$comm"$'\n'
         if [ "$is_steam" -eq 1 ]; then
             STEAM_SEEN[$cg]=1
+        elif ! steam_comm "$comm"; then
+            OTHER_COMMS[$cg]+="$comm"$'\n'
         fi
     done
 }
@@ -138,6 +284,11 @@ steam_paths() {
     for p in "${!STEAM_SEEN[@]}"; do
         printf '%s\n' "$p"
     done | sort
+}
+
+# Prints the sorted, unique names of processes in a cgroup that are neither Steam nor part of its runtime.
+other_names() {
+    printf '%s' "${OTHER_COMMS[$1]:-}" | sort -u
 }
 
 # Prints why a cgroup path cannot go into an nft rule and returns 1; returns 0 when it can.
@@ -218,25 +369,6 @@ nft_script() {
     fi
 }
 
-# Prints the block state saved by the last run: blocked, or open when nothing is saved.
-saved_state() {
-    local value=""
-    read -r value 2>/dev/null < "$STATE_DIR/state" || value=""
-    if [ "$value" = blocked ]; then
-        echo blocked
-    else
-        echo open
-    fi
-}
-
-# Saves the block state. A failure is only a warning: the block itself is already applied.
-save_state() {
-    if mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s\n' "$1" > "$STATE_DIR/state" 2>/dev/null; then
-        return 0
-    fi
-    warn "could not save the block state in $STATE_DIR"
-}
-
 # Sends a desktop notification to the desktop user. Does nothing when there is no such user or no session bus.
 notify_desktop() {
     local bus="$RUNTIME_ROOT/$DESKTOP_UID/bus"
@@ -258,24 +390,53 @@ table_state() {
     fi
 }
 
-# Prints one line for a Steam cgroup: its process count, its process names and what happens to it.
+# Prints what this run does to one Steam cgroup.
+cgroup_action() {
+    local reason
+    if [ -z "$DEVICE" ]; then
+        echo "not changed, no usable device"
+    elif reason=$(rule_problem "$1"); then
+        if [ "$METERED" -eq 1 ]; then
+            echo "would block"
+        else
+            echo "not blocked, network is not metered"
+        fi
+    else
+        echo "not blocked: $reason"
+    fi
+}
+
+# Prints the lines for one Steam cgroup: its process count, its process names and what this run does to it.
 describe_cgroup() {
-    local p=$1 names=() shown more="" reason
+    local p=$1 names=() others=() more=""
     mapfile -t names < <(printf '%s' "${CG_COMMS[$p]}" | sort -u)
+    mapfile -t others < <(other_names "$p")
     if [ "${#names[@]}" -gt 12 ]; then
         more=", ..."
     fi
-    shown=$(IFS=', '; printf '%s' "${names[*]:0:12}")
-    if reason=$(rule_problem "$p"); then
-        if [ "$METERED" -eq 1 ]; then
-            reason="would block"
-        else
-            reason="not blocked, network is not metered"
-        fi
-    else
-        reason="not blocked: $reason"
+    echo "  $p: ${CG_COUNT[$p]} processes ($(join_list "${names[@]:0:12}")$more) -> $(cgroup_action "$p")"
+    if [ "${#others[@]}" -gt 0 ]; then
+        echo "    not Steam (also blocked): $(join_list "${others[@]}")"
     fi
-    echo "  $p: ${CG_COUNT[$p]} processes ($shown$more) -> $reason"
+}
+
+# Warns in the journal when a blocked Steam cgroup also holds programs that are not Steam, which lose network too.
+# The warning is repeated only when that list changes; the last list is kept in STATE_DIR/shared.
+check_shared() {
+    local p joined saved
+    local -a found=()
+    if [ "${#RULE_PATHS[@]}" -gt 0 ]; then
+        mapfile -t found < <(for p in "${RULE_PATHS[@]}"; do other_names "$p"; done | sort -u)
+    fi
+    joined=$(join_list "${found[@]}")
+    saved=$(state_read shared)
+    if [ "$joined" = "$saved" ]; then
+        return 0
+    fi
+    state_write shared "$joined"
+    if [ -n "$joined" ]; then
+        warn "processes that are not Steam share a blocked Steam cgroup and lose network too: $joined"
+    fi
 }
 
 run_apply() {
@@ -285,6 +446,9 @@ run_apply() {
     fi
     lookup_desktop_user
     metered_check || fail "nmcli could not report the network state; the block is unchanged"
+    if [ -z "$DEVICE" ]; then
+        return 0
+    fi
     scan_processes
     choose_rules
     report_skipped
@@ -295,24 +459,29 @@ run_apply() {
         fail "nft could not load the table; the block is unchanged"
     fi
     old=$(saved_state)
-    if [ "$new" = "$old" ]; then
-        return 0
+    if [ "$new" != "$old" ]; then
+        state_write state "$new"
+        if [ "$new" = blocked ]; then
+            log "blocking Steam: metered network on $DEVICE"
+            notify_desktop "Steam offline: metered network"
+        elif [ "${#STEAM_SEEN[@]}" -gt 0 ]; then
+            log "lifting the Steam block: network is not metered"
+            notify_desktop "Steam back online"
+        else
+            log "lifting the Steam block: Steam is not running"
+        fi
     fi
-    save_state "$new"
-    if [ "$new" = blocked ]; then
-        log "blocking Steam: metered network on $DEVICE"
-        notify_desktop "Steam offline: metered network"
-    elif [ "${#STEAM_SEEN[@]}" -gt 0 ]; then
-        log "lifting the Steam block: network is not metered"
-        notify_desktop "Steam back online"
-    else
-        log "lifting the Steam block: Steam is not running"
-    fi
+    check_shared
 }
 
 run_dry_run() {
     lookup_desktop_user
     metered_check || fail "nmcli could not report the network state"
+    if [ -z "$DEVICE" ]; then
+        echo "# no usable connected wifi or ethernet device: nothing would change"
+        echo "dry run: nothing was changed" >&2
+        return 0
+    fi
     scan_processes
     choose_rules
     report_skipped
@@ -326,12 +495,13 @@ run_status() {
     metered_check || fail "nmcli could not report the network state"
     scan_processes
     choose_rules
-    if [ "$METERED" -eq 1 ]; then
+    echo "Default route device: ${ROUTE_DEVICE:-none}"
+    if [ -z "$DEVICE" ]; then
+        echo "Network: no usable connected wifi or ethernet device"
+    elif [ "$METERED" -eq 1 ]; then
         echo "Network: $DEVICE, GENERAL.METERED $METER_VALUE: metered"
-    elif [ -n "$DEVICE" ]; then
-        echo "Network: $DEVICE, GENERAL.METERED ${METER_VALUE:-unknown}: not metered"
     else
-        echo "Network: no connected device: not metered"
+        echo "Network: $DEVICE, GENERAL.METERED $METER_VALUE: not metered"
     fi
     if [ -n "$DESKTOP_USER" ]; then
         echo "Desktop user: $DESKTOP_USER (uid $DESKTOP_UID)"
@@ -339,6 +509,7 @@ run_status() {
         echo "Desktop user: none with uid $DESKTOP_UID (no notifications)"
     fi
     echo "Steam folder: ${STEAM_DIR:-unknown, Steam is matched by process name only}"
+    echo "Steam folders for executable matching: $(join_list "${STEAM_ROOTS[@]}")"
     echo "Saved state: $(saved_state)"
     echo "Steam cgroups: ${#STEAM_SEEN[@]}"
     if [ "$ROOT_STEAM" -eq 1 ]; then
@@ -349,7 +520,9 @@ run_status() {
         describe_cgroup "$p"
     done < <(steam_paths)
     echo "Block table inet $TABLE: $(table_state)"
-    if [ "$METERED" -eq 1 ] && [ "${#RULE_PATHS[@]}" -gt 0 ]; then
+    if [ -z "$DEVICE" ]; then
+        echo "Would: keep the current state (no usable device)"
+    elif [ "$METERED" -eq 1 ] && [ "${#RULE_PATHS[@]}" -gt 0 ]; then
         echo "Would: block ${#RULE_PATHS[@]} cgroup(s)"
     else
         echo "Would: lift the block"

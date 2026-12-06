@@ -26,9 +26,9 @@ SCRIPT_DST=/usr/local/bin/z13-steam-metered
 DISPATCHER_DST=/etc/NetworkManager/dispatcher.d/90-z13-steam-metered
 
 # Missing commands only warn: the helper logs the failure and leaves the block as it is.
-for cmd in nft nmcli runuser notify-send; do
+for cmd in ip nft nmcli runuser notify-send; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
-        echo "warning: $cmd not found; the helper needs it (Arch: sudo pacman -S --needed nftables networkmanager libnotify)"
+        echo "warning: $cmd not found; the helper needs it (Arch: sudo pacman -S --needed nftables networkmanager iproute2 libnotify)"
     fi
 done
 
