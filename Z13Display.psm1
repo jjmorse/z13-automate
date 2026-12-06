@@ -422,7 +422,7 @@ function Invoke-Z13AutoProfile {
 # ---------------------------------------------------------------- dock + speakers
 # Mutes the built-in Realtek speakers while the Z13 is docked (CalDigit TS3 Plus) and unmutes them on
 # undock. Edge-triggered, and it only undoes a mute that it made (MutedByUs in the state file).
-# Design and rationale: plans/dock-mute-speakers.md.
+# Design and rationale: plans/007 - dock-mute-speakers.md.
 $script:lastDockFailure = $null
 
 function Write-Z13DockFailure {
