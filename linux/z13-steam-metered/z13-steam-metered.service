@@ -1,0 +1,8 @@
+[Unit]
+Description=Block Steam's network traffic while the active network is metered
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/z13-steam-metered
+# No RuntimeDirectory= here: systemd would delete /run/z13-steam-metered after every run, and the saved state is what keeps notifications to state changes only.
