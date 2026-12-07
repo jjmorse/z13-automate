@@ -4,7 +4,7 @@ This package adds a Battery Watts widget to the KDE Plasma 6 panel. It shows the
 
 ## What it does
 
-Every 2 seconds the widget runs one `cat` of four files in `/sys/class/power_supply/BAT0/`: `power_now` (microwatts, unsigned), `energy_now` (microwatt-hours), `status` and `capacity`. The magnitude comes from `power_now`, rounded to whole watts. The sign comes from the change in `energy_now` since the previous read. The `status` file is used for the sign only when `energy_now` has not changed since the previous read, and on the first read after the widget starts. Any status other than `Discharging` counts as charging in that case. The tooltip shows the battery percentage, Charging or Draining, and the watts.
+Every 2 seconds the widget runs one `cat` of four files in `/sys/class/power_supply/BAT0/`: `power_now` (microwatts, unsigned), `energy_now` (microwatt-hours), `status` and `capacity`. The magnitude comes from `power_now`, rounded to whole watts. The sign comes from the last change in `energy_now`, and that direction is held while `energy_now` stays flat. Until `energy_now` has changed once after the widget starts, the sign comes from `status`: `Charging` counts as charging, and any other status counts as draining. A magnitude that rounds to 0 W shows `0 W` with no sign and an Idle tooltip. The tooltip shows the battery percentage, Charging or Draining, and the watts.
 
 ## Why `cat` and not `XMLHttpRequest`
 
@@ -12,7 +12,7 @@ Qt 6 blocks `XMLHttpRequest` on local files unless the environment variable `QML
 
 ## Known limits
 
-- `energy_now` changes in steps of about 16 mWh on this machine. At about 16 W draw it stays unchanged on roughly four polls in ten. On those polls the sign comes from `status`, so with the status `Not charging` the widget can show Charging while the battery drains. This is an open question for the maintainer; see `plans/020 - battery-watts-widget.md`.
+- `energy_now` changes in steps of about 16 mWh on this machine, so a reversal shows only after the next step. At about 16 W that is about four seconds, and longer at lower draw. A failed read clears the held direction, so the first good read after it uses `status` again.
 - Only `BAT0` is read. The path is set by `BATTERY_DIR` in `org.z13.batterywatts/contents/code/watts.js`. Change it there and reinstall if the battery has another name.
 - The widget has no popup. The tooltip carries the battery percentage and the direction.
 - When a read fails, the label shows `-- W` and the tooltip says the readings are unavailable.
