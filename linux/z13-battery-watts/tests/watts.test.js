@@ -19,6 +19,11 @@ function sample(powerUW, energyUWh, status, capacity) {
     return watts.sampleFrom(stdout(powerUW, energyUWh, status, capacity), 0);
 }
 
+// Feeds samples through withSign in order and returns the state after the last one.
+function run(samples) {
+    return samples.reduce((state, current) => watts.withSign(state, current), null);
+}
+
 test("readCommand cats the four BAT0 files in the order sampleFrom expects", () => {
     assert.equal(
         watts.readCommand(),
@@ -61,27 +66,62 @@ test("sampleFrom returns null for a non-numeric value or an empty field", () => 
 });
 
 test("a falling energy_now means draining, even when status says Charging", () => {
-    const before = sample(16200000, 54256000, "Charging", 82);
+    const before = watts.withSign(null, sample(16200000, 54256000, "Charging", 82));
     const after = sample(16200000, 54200000, "Charging", 82);
     assert.equal(watts.signFor(before, after), -1);
 });
 
 test("a rising energy_now means charging, even when status says Discharging", () => {
-    const before = sample(31000000, 54200000, "Discharging", 82);
+    const before = watts.withSign(null, sample(31000000, 54200000, "Discharging", 82));
     const after = sample(31000000, 54256000, "Discharging", 82);
     assert.equal(watts.signFor(before, after), 1);
 });
 
-test("unchanged energy_now falls back to status", () => {
-    const before = sample(0, 54256000, "Discharging", 82);
-    assert.equal(watts.signFor(before, sample(0, 54256000, "Discharging", 82)), -1);
-    assert.equal(watts.signFor(before, sample(0, 54256000, "Charging", 82)), 1);
-    assert.equal(watts.signFor(before, sample(0, 54256000, "Full", 100)), 1);
+test("before energy_now has ever moved, Charging is positive and every other status is negative", () => {
+    const power = 15400000;
+    assert.equal(watts.signFor(null, sample(power, 55537000, "Charging", 84)), 1);
+    assert.equal(watts.signFor(null, sample(power, 55537000, "Discharging", 84)), -1);
+    assert.equal(watts.signFor(null, sample(power, 55537000, "Not charging", 84)), -1);
+    assert.equal(watts.signFor(null, sample(power, 55537000, "Full", 100)), -1);
+    assert.equal(watts.signFor(null, sample(power, 55537000, "Unknown", 84)), -1);
 });
 
-test("the first sample has no previous reading, so status decides", () => {
-    assert.equal(watts.signFor(null, sample(16200000, 54256000, "Discharging", 82)), -1);
-    assert.equal(watts.signFor(null, sample(31461000, 54256000, "Charging", 82)), 1);
+test("a flat energy_now keeps the sign from the first read even when status changes", () => {
+    const first = watts.withSign(null, sample(15400000, 55537000, "Charging", 84));
+    const flat = sample(15400000, 55537000, "Discharging", 84);
+    assert.equal(watts.signFor(first, flat), 1);
+});
+
+test("the flat-poll flicker: -15 W then flat stays -15 W", () => {
+    const power = 15400000;
+    const first = watts.withSign(null, sample(power, 55537000, "Not charging", 84));
+    const falling = watts.withSign(first, sample(power, 55521000, "Not charging", 84));
+    assert.deepEqual(watts.describe(falling), {
+        label: "-15 W",
+        tipMain: "Battery 84%",
+        tipSub: "Draining, 15 W",
+    });
+    const flat = watts.withSign(falling, sample(power, 55521000, "Not charging", 84));
+    assert.equal(flat.sign, -1);
+    assert.deepEqual(watts.describe(flat), {
+        label: "-15 W",
+        tipMain: "Battery 84%",
+        tipSub: "Draining, 15 W",
+    });
+});
+
+test("a held direction survives several flat polls and a reversal shows on the next move", () => {
+    const power = 16000000;
+    const state = run([
+        sample(power, 55000000, "Charging", 50),
+        sample(power, 54984000, "Charging", 50),
+        sample(power, 54984000, "Charging", 50),
+        sample(power, 54984000, "Charging", 50),
+    ]);
+    assert.equal(state.sign, -1);
+    const rising = watts.withSign(state, sample(power, 55000000, "Charging", 50));
+    assert.equal(rising.sign, 1);
+    assert.equal(watts.describe(rising).label, "16 W");
 });
 
 test("wattsOf rounds microwatts to the nearest whole watt", () => {
@@ -100,9 +140,11 @@ test("formatWatts shows a minus sign only when draining and never shows -0", () 
 });
 
 test("describe gives the label, battery percent and tooltip for a charging battery", () => {
-    const before = sample(31000000, 54200000, "Charging", 82);
-    const after = sample(31461000, 54256000, "Charging", 82);
-    assert.deepEqual(watts.describe(before, after), {
+    const state = run([
+        sample(31000000, 54200000, "Charging", 82),
+        sample(31461000, 54256000, "Charging", 82),
+    ]);
+    assert.deepEqual(watts.describe(state), {
         label: "31 W",
         tipMain: "Battery 82%",
         tipSub: "Charging, 31 W",
@@ -110,28 +152,42 @@ test("describe gives the label, battery percent and tooltip for a charging batte
 });
 
 test("describe shows a minus sign while draining, even when status says Charging", () => {
-    const before = sample(16200000, 54256000, "Charging", 40);
-    const after = sample(16200000, 54200000, "Charging", 40);
-    assert.deepEqual(watts.describe(before, after), {
+    const state = run([
+        sample(16200000, 54256000, "Charging", 40),
+        sample(16200000, 54200000, "Charging", 40),
+    ]);
+    assert.deepEqual(watts.describe(state), {
         label: "-16 W",
         tipMain: "Battery 40%",
         tipSub: "Draining, 16 W",
     });
 });
 
-test("describe shows 0 W and Idle for a trickle under half a watt", () => {
-    const before = sample(400000, 54256000, "Discharging", 90);
-    const after = sample(400000, 54256000, "Discharging", 90);
-    assert.deepEqual(watts.describe(before, after), {
+test("a magnitude that rounds to 0 W shows no sign and an Idle tooltip", () => {
+    const draining = run([
+        sample(400000, 54256000, "Discharging", 90),
+        sample(400000, 54256000, "Discharging", 90),
+    ]);
+    assert.deepEqual(watts.describe(draining), {
         label: "0 W",
         tipMain: "Battery 90%",
-        tipSub: "Idle, 0 W",
+        tipSub: "Idle",
+    });
+    const rising = run([
+        sample(400000, 54256000, "Charging", 90),
+        sample(400000, 54256000, "Charging", 90),
+        sample(400000, 54300000, "Charging", 90),
+    ]);
+    assert.deepEqual(watts.describe(rising), {
+        label: "0 W",
+        tipMain: "Battery 90%",
+        tipSub: "Idle",
     });
 });
 
-test("describe uses status on the first read, when there is no previous sample", () => {
-    assert.equal(watts.describe(null, sample(16200000, 54256000, "Discharging", 82)).label, "-16 W");
-    assert.equal(watts.describe(null, sample(31461000, 54256000, "Charging", 82)).label, "31 W");
+test("describe on the first read uses status for the sign", () => {
+    assert.equal(watts.describe(watts.withSign(null, sample(16200000, 54256000, "Discharging", 82))).label, "-16 W");
+    assert.equal(watts.describe(watts.withSign(null, sample(31461000, 54256000, "Charging", 82))).label, "31 W");
 });
 
 test("unavailable gives a placeholder label and names the battery path", () => {

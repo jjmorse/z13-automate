@@ -8,7 +8,7 @@ import "../code/watts.js" as Watts
 PlasmoidItem {
     id: root
 
-    // The previous good sample. It is null before the first read and after a failed read, so the sign falls back to status.
+    // The last good read with the direction it holds, from Watts.withSign. It is null before the first read and after a failed read.
     property var previous: null
     property string panelText: Watts.unavailable().label
     property string tipMain: Watts.unavailable().tipMain
@@ -45,8 +45,8 @@ PlasmoidItem {
             previous = null;
             view = Watts.unavailable();
         } else {
-            view = Watts.describe(previous, sample);
-            previous = sample;
+            previous = Watts.withSign(previous, sample);
+            view = Watts.describe(previous);
         }
         panelText = view.label;
         tipMain = view.tipMain;

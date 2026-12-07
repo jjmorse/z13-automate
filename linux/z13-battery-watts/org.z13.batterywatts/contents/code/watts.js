@@ -42,13 +42,28 @@ function sampleFrom(stdout, exitCode) {
     };
 }
 
-// Returns 1 when charging and -1 when draining.
-// When energy_now changed since the previous sample, the change decides. Otherwise the status decides, and only "Discharging" means draining. The status is not trusted alone because it can say Charging while the battery drains.
+// Returns 1 when charging and -1 when draining. previous is the state from withSign for the last good read, or null.
+// A change in energy_now decides the sign. While energy_now stays flat, the direction from its last change is held.
+// Before energy_now has ever changed, the status decides: "Charging" is positive and any other status is negative, because "Not charging" was seen while the battery drained.
 function signFor(previous, current) {
     if (previous && current.energyUWh !== previous.energyUWh) {
         return current.energyUWh > previous.energyUWh ? 1 : -1;
     }
-    return current.status === "Discharging" ? -1 : 1;
+    if (previous && previous.sign !== undefined) {
+        return previous.sign;
+    }
+    return current.status === "Charging" ? 1 : -1;
+}
+
+// The state to keep after a good read: the sample plus the direction that applies to it. Pass it back in as previous on the next read.
+function withSign(previous, current) {
+    return {
+        powerUW: current.powerUW,
+        energyUWh: current.energyUWh,
+        status: current.status,
+        capacity: current.capacity,
+        sign: signFor(previous, current)
+    };
 }
 
 // Whole watts from power_now, which is in microwatts. Math.round picks the nearest watt.
@@ -64,14 +79,17 @@ function formatWatts(signedWatts) {
     return (signedWatts < 0 ? "-" : "") + Math.abs(signedWatts) + " W";
 }
 
-// The panel label and the two tooltip lines for a sample. previous is the sample before it, or null on the first read.
-function describe(previous, current) {
-    var signed = wattsOf(current.powerUW) * signFor(previous, current);
-    var direction = signed > 0 ? "Charging" : (signed < 0 ? "Draining" : "Idle");
+// The panel label and the tooltip lines for a state from withSign. A magnitude that rounds to 0 W shows no sign and an Idle tooltip.
+function describe(state) {
+    var magnitude = wattsOf(state.powerUW);
+    var tipMain = "Battery " + state.capacity + "%";
+    if (magnitude === 0) {
+        return { label: "0 W", tipMain: tipMain, tipSub: "Idle" };
+    }
     return {
-        label: formatWatts(signed),
-        tipMain: "Battery " + current.capacity + "%",
-        tipSub: direction + ", " + Math.abs(signed) + " W"
+        label: formatWatts(magnitude * state.sign),
+        tipMain: tipMain,
+        tipSub: (state.sign > 0 ? "Charging" : "Draining") + ", " + magnitude + " W"
     };
 }
 
@@ -92,6 +110,7 @@ if (typeof module !== "undefined" && module.exports) {
         readCommand: readCommand,
         sampleFrom: sampleFrom,
         signFor: signFor,
+        withSign: withSign,
         wattsOf: wattsOf,
         formatWatts: formatWatts,
         describe: describe,
