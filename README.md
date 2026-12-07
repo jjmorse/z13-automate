@@ -18,6 +18,7 @@ Windows automation and maintenance scripts for the **ASUS ROG Flow Z13 (GZ302EA)
 - **Linux on-screen keyboard** — on Linux with KDE Plasma on Wayland, runs Onboard (which has Tab, Ctrl and the arrow keys) and shows it only when the keyboard folio is detached and no other keyboard is connected. See `linux/z13-onscreen-keyboard/README.md`.
 - **Linux swipe-up keyboard** — on Linux with KDE Plasma 6, a swipe up from the bottom edge of the touchscreen shows KWin's virtual keyboard. It is a user-level KWin script that needs no input-group access. See `linux/z13-swipe-keyboard/README.md`.
 - **Linux tablet-mode panel** — on Linux with KDE Plasma 6, makes the laptop's panel taller for touch while the keyboard folio is detached and the laptop is the only screen, and puts the saved height back when either changes. See `linux/z13-tablet-panel/README.md`.
+- **Linux battery watts widget** — on Linux with KDE Plasma 6, a panel widget that shows the battery's power flow in watts, `42 W` while charging and `-16 W` while draining. See `linux/z13-battery-watts/README.md`.
 
 ## Quick start (display/power automation)
 
@@ -146,6 +147,7 @@ Everything above is Windows-only. The Linux scripts live under `linux/`, one fol
 | `linux/z13-swipe-keyboard/` | A KWin script that shows KWin's virtual keyboard when you swipe up from the bottom edge of the touchscreen. It is a user-level KWin script: no input-group access and no extra packages. It needs KWin's virtual keyboard enabled, for example Plasma Keyboard. Install with `bash linux/z13-swipe-keyboard/install.sh`. See its README. |
 | `linux/z13-tablet-panel/` | Makes the laptop's Plasma panel taller for touch while the keyboard folio is detached and the laptop is the only screen. It restores the saved height when tablet mode ends or another screen is connected. Install with `bash linux/z13-tablet-panel/install.sh`. See its README. |
 | `linux/z13-vkeyboard-follow/` | Keeps Plasma's own touch keyboard, Plasma Keyboard, hidden while the keyboard folio is attached and shows it for touch when the folio is detached. A small user service follows KWin's tablet-mode flag and sets KWin's virtual keyboard mode to match. Install with `bash linux/z13-vkeyboard-follow/install.sh`. See its README. |
+| `linux/z13-battery-watts/` | A Plasma 6 panel widget that shows the battery's power flow in watts, positive while charging and negative while draining, read from BAT0 every 2 s. Install with `bash linux/z13-battery-watts/install.sh`, then add it to a panel yourself. See its README. |
 
 ## How the automation triggers
 
