@@ -14,10 +14,12 @@ PlasmoidItem {
     property string tipMain: Watts.unavailable().tipMain
     property string tipSub: Watts.unavailable().tipSub
 
+    preferredRepresentation: fullRepresentation
+
     toolTipMainText: root.tipMain
     toolTipSubText: root.tipSub
 
-    compactRepresentation: Item {
+    fullRepresentation: Item {
         Layout.minimumWidth: label.implicitWidth
         Layout.preferredWidth: label.implicitWidth
         Layout.fillHeight: true
