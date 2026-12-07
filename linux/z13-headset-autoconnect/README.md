@@ -21,7 +21,7 @@ Each pass checks the adapter first. If the adapter is off, or its state cannot b
 - skips the device if BlueZ does not know its address;
 - otherwise runs `bluetoothctl connect` up to 3 times, 5 seconds apart, with a 10-second timeout for each attempt, and stops at the first attempt after which BlueZ reports the device as connected.
 
-Success is judged by the device's `Connected` state, not by the exit code of `bluetoothctl`. Passes never overlap. Events that arrive while a pass is running are dropped. Each outcome is written to the journal.
+Success is judged by the device's `Connected` state, not by the exit code of `bluetoothctl`. Passes never overlap. An event that arrives while a pass is running gives one follow-up pass after it, however many events arrive during that pass, and the follow-up waits 5 seconds like the pass it follows. Each outcome is written to the journal.
 
 The helper uses `bluetoothctl` and `gdbus`, and is Python 3 with the standard library only. It does not pair, trust or remove devices, and it changes no Bluetooth or power setting.
 
@@ -140,7 +140,6 @@ It stops and disables the service, and removes the helper and the unit file. You
 
 - It only connects. It does not pair a headset, and it does not take a headset away from another device that holds it.
 - It runs passes only at login, resume and adapter power-on. A headset that drops during a session is not reconnected by this helper until one of those events, although BlueZ may reconnect it on its own.
-- An event that arrives while a pass is running is dropped, so a headset that becomes ready in the middle of a pass is picked up only at the next login, resume or adapter power-on.
 - If the config file is missing or `gdbus` is not installed, the service exits and systemd does not restart it. Fix the problem, then run `systemctl --user restart z13-headset-autoconnect.service`.
 - It reads the text that `bluetoothctl` prints. A BlueZ update that changes that text would show up as `unknown` or `not known to BlueZ` in the journal.
 - A device that BlueZ has forgotten is reported as not known and skipped until you pair it again.

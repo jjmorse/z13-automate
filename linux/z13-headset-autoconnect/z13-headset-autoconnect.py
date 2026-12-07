@@ -262,29 +262,37 @@ def start_monitors(events):
     return monitors
 
 
-def absorb(events):
-    """Discard the events queued while a pass ran; return the first CLOSED event among them, or None."""
+def drain(events):
+    """Take every event queued during a pass; return (closed, pending), the first CLOSED event or None and the reason of the last other event or None."""
     closed = None
+    pending = None
     while True:
         try:
             event = events.get_nowait()
         except queue.Empty:
-            return closed
-        if event.kind == CLOSED and closed is None:
-            closed = event
+            return closed, pending
+        if event.kind == CLOSED:
+            if closed is None:
+                closed = event
+        else:
+            pending = event.reason
 
 
 def run_service(headset, events, out):
-    """Run the login pass, then one settled pass per event; a pass absorbs the events that arrive during it."""
-    headset.run_pass("login", settle=False)
-    closed = absorb(events)
-    while closed is None:
-        event = events.get()
-        if event.kind == CLOSED:
-            closed = event
+    """Run the login pass, then a settled pass for each event; events that arrive during a pass give one follow-up pass after it."""
+    reason, settle = "login", False
+    while True:
+        headset.run_pass(reason, settle=settle)
+        closed, pending = drain(events)
+        if closed is None and pending is None:
+            event = events.get()
+            if event.kind == CLOSED:
+                closed = event
+            else:
+                pending = event.reason
+        if closed is not None:
             break
-        headset.run_pass(event.reason, settle=True)
-        closed = absorb(events)
+        reason, settle = pending, True
     out(f"{closed.reason}; exiting so systemd can restart the service")
     return 1
 

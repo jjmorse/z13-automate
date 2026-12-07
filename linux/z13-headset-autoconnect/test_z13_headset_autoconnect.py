@@ -316,7 +316,59 @@ class PassTests(ServiceCase):
 
 
 class ServiceTests(ServiceCase):
-    def test_events_arriving_during_a_pass_are_absorbed_not_run(self):
+    def test_several_events_during_a_pass_give_one_follow_up_pass(self):
+        events = FakeEvents([Event("resume", "resume"), Event("closed", "login1 monitor ended (exit 1)")])
+        shows = []
+
+        def during_resume(args):
+            if args[0] == "show":
+                shows.append(args)
+                if len(shows) == 2:
+                    events.put_during_pass(Event("adapter on", "adapter on"))
+                    events.put_during_pass(Event("resume", "resume"))
+
+        runner = FakeRunner(connected=(MAC,), on_call=during_resume)
+        self.assertEqual(helper.run_service(self.headset(runner), events, self.out), 1)
+        self.assertEqual([line for line in self.lines if line.startswith("pass:")],
+                         ["pass: login", "pass: resume", "pass: resume"])
+        self.assertEqual(len(shows), 3)
+        self.assertEqual(self.sleep.seconds, [5, 5])
+        self.assertEqual(self.lines[-1], "login1 monitor ended (exit 1); exiting so systemd can restart the service")
+
+    def test_event_during_the_login_pass_gives_a_settled_follow_up(self):
+        events = FakeEvents([Event("closed", "bluez monitor ended (exit 1)")])
+        shows = []
+
+        def during_login(args):
+            if args[0] == "show":
+                shows.append(args)
+                if len(shows) == 1:
+                    events.put_during_pass(Event("adapter on", "adapter on"))
+
+        runner = FakeRunner(connected=(MAC,), on_call=during_login)
+        self.assertEqual(helper.run_service(self.headset(runner), events, self.out), 1)
+        self.assertEqual([line for line in self.lines if line.startswith("pass:")], ["pass: login", "pass: adapter on"])
+        self.assertEqual(self.sleep.seconds, [5])
+
+    def test_events_during_a_follow_up_pass_give_another_follow_up(self):
+        events = FakeEvents([Event("resume", "resume"), Event("closed", "login1 monitor ended (exit 1)")])
+        shows = []
+
+        def during_passes(args):
+            if args[0] == "show":
+                shows.append(args)
+                if len(shows) == 2:
+                    events.put_during_pass(Event("adapter on", "adapter on"))
+                elif len(shows) == 3:
+                    events.put_during_pass(Event("resume", "resume"))
+
+        runner = FakeRunner(connected=(MAC,), on_call=during_passes)
+        self.assertEqual(helper.run_service(self.headset(runner), events, self.out), 1)
+        self.assertEqual([line for line in self.lines if line.startswith("pass:")],
+                         ["pass: login", "pass: resume", "pass: adapter on", "pass: resume"])
+        self.assertEqual(len(shows), 4)
+
+    def test_monitor_closing_after_an_event_mid_pass_ends_without_a_follow_up(self):
         events = FakeEvents([Event("resume", "resume")])
         shows = []
 
@@ -328,8 +380,7 @@ class ServiceTests(ServiceCase):
                     events.put_during_pass(Event("closed", "test monitor ended (exit 1)"))
 
         runner = FakeRunner(connected=(MAC,), on_call=during_resume)
-        code = helper.run_service(self.headset(runner), events, self.out)
-        self.assertEqual(code, 1)
+        self.assertEqual(helper.run_service(self.headset(runner), events, self.out), 1)
         self.assertEqual([line for line in self.lines if line.startswith("pass:")], ["pass: login", "pass: resume"])
         self.assertEqual(len(shows), 2)
         self.assertEqual(self.lines[-1], "test monitor ended (exit 1); exiting so systemd can restart the service")
@@ -338,6 +389,7 @@ class ServiceTests(ServiceCase):
         events = FakeEvents([Event("resume", "resume"), Event("closed", "login1 monitor ended (exit 1)")])
         runner = FakeRunner(connected=(MAC,), log=self.log)
         self.assertEqual(helper.run_service(self.headset(runner), events, self.out), 1)
+        self.assertEqual([line for line in self.lines if line.startswith("pass:")], ["pass: login", "pass: resume"])
         self.assertEqual(self.sleep.seconds, [5])
         self.assertEqual(self.log[0], ("run", ["show"]))
         self.assertEqual(self.log[2], ("sleep", 5))
