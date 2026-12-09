@@ -1,0 +1,14 @@
+[Unit]
+Description=Set the built-in screen's brightness to the current power profile's level at login and after each wake
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/z13-brightness-sync watch
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=2
+
+[Install]
+WantedBy=graphical-session.target
