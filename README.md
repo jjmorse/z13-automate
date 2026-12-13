@@ -9,7 +9,7 @@ Windows automation and maintenance scripts for the **ASUS ROG Flow Z13 (GZ302EA)
 - **Claude Desktop config fixes** — repair the `claude_desktop_config.json` issues left by a Windows profile migration (stale paths, `npx` path-with-spaces, UTF-8 BOM corruption).
 - **Speaker amp auto-fix** — restarts the Cirrus Logic speaker amp whenever it fails to come back from Modern Standby (silent speakers while Windows shows audio playing).
 - **EmuDeck Cloud Sync fix** — after each ES-DE session, refresh EmuDeck's per-emulator cloud `.hash` files so the Steam Deck actually downloads saves made on this PC (EmuDeck for Windows never updates them).
-- **Weekly character-sheet backup** — every Thursday 9:00 AM, snapshot `Documents\Kaija.pdf` to the NAS as `Kaija YYYY.MM.DD.pdf` (previous Wednesday's date), only when it changed.
+- **Weekly document backup** — every Thursday 9:00 AM, snapshot the file set as `DocumentBackupSource` to the NAS as `<base name> YYYY.MM.DD<extension>` (previous Wednesday's date), only when it changed.
 - **Linux Fn lock** — on Linux, makes Fn+Esc toggle the function row between media keys and F-keys on the folio keyboard (a systemd service). See `linux/z13-fnlock/README.md`.
 - **Linux dock recovery** — on Linux, brings a Thunderbolt dock's USB controllers back after a long sleep and restores the monitor layout by monitor identity when connector names change after a replug (two systemd services). See `linux/z13-dock-recover/README.md`.
 - **Linux power profile slider** — on Linux with TLP, brings back KDE's Power Mode slider (Performance, Balanced, Power Saver) in the Power & Battery popover by installing `tlp-pd` in place of `power-profiles-daemon`. See `linux/z13-power-profile/README.md`.
@@ -62,7 +62,8 @@ That's it — the tray app starts at logon, and the profile re-applies on every 
 
 Some scripts need a value that belongs to this PC, such as a NAS folder. Those values go in `local-settings.json`, next to the scripts. The file is listed in `.gitignore`, so git ignores it. To set it up, copy `local-settings.example.json` to `local-settings.json` and replace the placeholder values, keeping the backslashes doubled as in the example.
 
-- **KaijaBackupDestination** — the folder that `Backup-KaijaSheet.ps1` copies the character sheet into.
+- **DocumentBackupSource** — the full path of the file that `Backup-Document.ps1` copies, for example `C:\Users\user\Documents\Sheet.pdf`.
+- **DocumentBackupDestination** — the folder that `Backup-Document.ps1` copies that file into.
 - **CalibreMirrorDestination** — the folder that `Sync-CalibreLibrary.ps1` mirrors the local Calibre library to.
 
 A script that needs a key stops and writes the fix to its log when the file or the key is missing or empty.
@@ -112,8 +113,8 @@ A script that needs a key stops and writes the fix to its log when the file or t
 ### Backups
 | File | Role |
 |---|---|
-| `Backup-KaijaSheet.ps1` | Copies `%USERPROFILE%\Documents\Kaija.pdf` to `<NAS share>\Kaija YYYY.MM.DD.pdf` (the folder is `KaijaBackupDestination` in `local-settings.json`), dated the most recent Wednesday before today, **only if** its SHA-256 differs from the newest `Kaija*.pdf` already there. Never overwrites; verifies the copy by hash; retries every 15 min for up to 8 h if the NAS is unreachable. `-DryRun` reports without copying. Log: `%LOCALAPPDATA%\KaijaSheetBackup\backup.log`. |
-| `Register-KaijaSheetBackup.ps1` | Creates/updates the **Kaija Sheet Backup** scheduled task: Thursdays 09:00, runs as you (not elevated, so it has your NAS credentials), runs at next wake if the PC was off/asleep. No admin needed. |
+| `Backup-Document.ps1` | Copies the file named by `DocumentBackupSource` in `local-settings.json` to the folder `DocumentBackupDestination`, as `<base name> YYYY.MM.DD<extension>`, dated the most recent Wednesday before today, **only if** its SHA-256 differs from the newest `<base name>*<extension>` already there. Never overwrites; verifies the copy by hash; retries every 15 min for up to 8 h if the NAS is unreachable. `-DryRun` reports without copying. Log: `%LOCALAPPDATA%\DocumentBackup\backup.log`. |
+| `Register-DocumentBackup.ps1` | Creates/updates the **Weekly Document Backup** scheduled task: Thursdays 09:00, runs as you (not elevated, so it has your NAS credentials), runs at next wake if the PC was off/asleep. No admin needed. |
 
 ### EmuDeck Cloud Sync
 | File | Role |
@@ -154,7 +155,7 @@ The tray app (`Z13Tray.ps1`) is the primary trigger: it subscribes to the OS-lev
 ## Notes and caveats
 
 - **Windows PowerShell 5.1 gotcha:** never edit `claude_desktop_config.json` with `Set-Content -Encoding UTF8` — it writes a UTF-8 BOM that Node/Electron's `JSON.parse` rejects, silently wiping the config. Use `[System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))`.
-- **Background tasks launch through `conhost.exe --headless`**, not `powershell -WindowStyle Hidden`. Task Scheduler can't start a process hidden, so with Windows Terminal as the default terminal the hidden PowerShell still opened a visible Terminal window at logon (and closing it killed the task). The **Display Power Profile**, **EmuDeck Hash Sync Watcher**, **Kaija Sheet Backup** and **Sync Calibre to NAS** tasks all use it; the SYSTEM speaker-amp task runs in session 0 and doesn't need to. Trade-off: stopping such a task (or hitting its time limit) ends only `conhost`, not the PowerShell it started, so `Watch-ESDESessions.ps1` takes a mutex to stay single-instance. To restart the watcher deliberately, stop its `powershell.exe` first. See `plans/006 - headless-task-launch.md`.
+- **Background tasks launch through `conhost.exe --headless`**, not `powershell -WindowStyle Hidden`. Task Scheduler can't start a process hidden, so with Windows Terminal as the default terminal the hidden PowerShell still opened a visible Terminal window at logon (and closing it killed the task). The **Display Power Profile**, **EmuDeck Hash Sync Watcher**, **Weekly Document Backup** and **Sync Calibre to NAS** tasks all use it; the SYSTEM speaker-amp task runs in session 0 and doesn't need to. Trade-off: stopping such a task (or hitting its time limit) ends only `conhost`, not the PowerShell it started, so `Watch-ESDESessions.ps1` takes a mutex to stay single-instance. To restart the watcher deliberately, stop its `powershell.exe` first. See `plans/006 - headless-task-launch.md`.
 - Most scripts need an **elevated** PowerShell (task registration, service changes, registry writes under HKLM).
 - `superseded/` holds earlier versions kept for reference; nothing there is used at runtime.
 - Machine-specific: paths and device assumptions target this Z13. Review before running on other hardware.
