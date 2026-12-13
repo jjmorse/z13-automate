@@ -15,7 +15,7 @@ KDE Plasma's own virtual keyboard (Plasma Keyboard) pops up on touch and tablet 
 1. Branch `linux-onscreen-keyboard` from main (done).
 2. A subagent writes `linux/z13-onscreen-keyboard/` (watcher script, two user units, installer, README); check it with `bash -n`, `python3 -m py_compile`, dry runs and a fake-D-Bus test.
 3. Install it on the Z13 and test with the folio attached and detached.
-4. Add the main README entries; commit; merge only with Josh's approval.
+4. Add the main README entries; commit; merge only with the owner's approval.
 
 ## Known limits
 

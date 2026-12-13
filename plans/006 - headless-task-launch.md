@@ -28,7 +28,7 @@ Launch each interactive-session task through `%SystemRoot%\System32\conhost.exe 
 2. Edit the three scripts; add a README caveat.
 3. Re-register the live tasks (and update the Calibre task action).
 4. Verify each live task's action, then check after the next sign-in that no Terminal window appears.
-5. Commit on the branch; merge only with Josh's approval.
+5. Commit on the branch; merge only with the owner's approval.
 
 ## Rollback
 

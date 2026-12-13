@@ -24,5 +24,5 @@ Rejected: hooking EmuDeck's ES-DE launcher. Its `launcherInit` -> `update_launch
 1. Branch `emudeck-hash-sync` from main.
 2. Write the script; dry-run it against today's changes.
 3. Add `Watch-ESDESessions.ps1` + `Register-EmuDeckHashWatcher.ps1`; register and start the task.
-4. Update README; commit; merge only with Josh's approval.
-5. Draft an upstream issue for EmuDeck/emudeck-we for Josh to post.
+4. Update README; commit; merge only with the owner's approval.
+5. Draft an upstream issue for EmuDeck/emudeck-we for the owner to post.
