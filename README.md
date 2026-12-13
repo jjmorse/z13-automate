@@ -113,7 +113,7 @@ A script that needs a key stops and writes the fix to its log when the file or t
 ### Backups
 | File | Role |
 |---|---|
-| `Backup-Document.ps1` | Copies the file named by `DocumentBackupSource` in `local-settings.json` to the folder `DocumentBackupDestination`, as `<base name> YYYY.MM.DD<extension>`, dated the most recent Wednesday before today, **only if** its SHA-256 differs from the newest `<base name>*<extension>` already there. Never overwrites; verifies the copy by hash; retries every 15 min for up to 8 h if the NAS is unreachable. `-DryRun` reports without copying. Log: `%LOCALAPPDATA%\DocumentBackup\backup.log`. |
+| `Backup-Document.ps1` | Copies the file named by `DocumentBackupSource` in `local-settings.json` to the folder `DocumentBackupDestination`, as `<base name> YYYY.MM.DD<extension>`, dated the most recent Wednesday before today, **only if** its SHA-256 differs from the newest `<base name> YYYY.MM.DD<extension>` already there (exact name match, so other documents' copies are ignored). Never overwrites; verifies the copy by hash; retries every 15 min for up to 8 h if the NAS is unreachable. `-DryRun` reports without copying. Log: `%LOCALAPPDATA%\DocumentBackup\backup.log`. |
 | `Register-DocumentBackup.ps1` | Creates/updates the **Weekly Document Backup** scheduled task: Thursdays 09:00, runs as you (not elevated, so it has your NAS credentials), runs at next wake if the PC was off/asleep. No admin needed. |
 
 ### EmuDeck Cloud Sync

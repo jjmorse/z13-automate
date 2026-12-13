@@ -2,7 +2,7 @@
 Backup-Document.ps1
 Weekly snapshot of one document to the NAS, dated the previous Wednesday.
 
-Copies the file set as DocumentBackupSource in local-settings.json to the folder set as DocumentBackupDestination in the same file, as <base name> YYYY.MM.DD<extension>, ONLY if its contents (SHA-256) differ from the newest <base name>*<extension> already there. Never overwrites an existing file. Run by the "Weekly Document Backup" task (Thursdays 09:00, see Register-DocumentBackup.ps1). -DryRun reports only.
+Copies the file set as DocumentBackupSource in local-settings.json to the folder set as DocumentBackupDestination in the same file, as <base name> YYYY.MM.DD<extension>, ONLY if its contents (SHA-256) differ from the newest "<base name> YYYY.MM.DD<extension>" already there (exact name match). Never overwrites an existing file. Run by the "Weekly Document Backup" task (Thursdays 09:00, see Register-DocumentBackup.ps1). -DryRun reports only.
 
 local-settings.json sits next to this script and is git-ignored. Copy local-settings.example.json to local-settings.json and set DocumentBackupSource and DocumentBackupDestination. The script stops with an error in its log if the file or either key is missing.
 #>
@@ -54,9 +54,11 @@ while (-not (Test-Path -LiteralPath $dstDir)) {
 
 $srcHash = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash
 
-# Newest existing copy: latest YYYY.MM.DD in the name, falling back to LastWriteTime.
-$newest = Get-ChildItem -LiteralPath $dstDir -Filter "$base*$ext" -File |
-  Sort-Object @{ Expression = { if ($_.Name -match '(\d{4})\.(\d{2})\.(\d{2})') { [datetime]::new([int]$matches[1], [int]$matches[2], [int]$matches[3]) } else { $_.LastWriteTime } } } -Descending |
+# Newest existing copy: only names that are exactly "<base name> YYYY.MM.DD<extension>" (case-insensitive, as Windows names are), picked by the date stamp in the name, not by file time. A wildcard would also match other documents whose names start the same way.
+$nameRx = '^' + [regex]::Escape($base) + ' (\d{4}\.\d{2}\.\d{2})' + [regex]::Escape($ext) + '$'
+$newest = Get-ChildItem -LiteralPath $dstDir -File |
+  Where-Object { $_.Name -imatch $nameRx } |
+  Sort-Object @{ Expression = { [regex]::Match($_.Name, $nameRx, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase).Groups[1].Value } } -Descending |
   Select-Object -First 1
 
 if ($newest -and (Get-FileHash -LiteralPath $newest.FullName -Algorithm SHA256).Hash -eq $srcHash) {
