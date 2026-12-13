@@ -15,7 +15,7 @@ This repo is where the owner shares the Z13 scripts with others, and so far ever
 Moving the Windows scripts into `windows/` is a separate change and needs a deliberate step on the Windows machine:
 
 - The scripts find each other through `$PSScriptRoot`, so moving them all together keeps them working against each other.
-- `Install.ps1` and the `Register-*.ps1` scripts store absolute script paths in the Startup shortcut and in the scheduled tasks (Display Power Profile, Kaija Sheet Backup, EmuDeck Hash Sync Watcher, Speaker Amp Autofix, Sync Calibre). After a move those would point at files that no longer exist until Install.ps1 and the Register scripts are run again from the new location, elevated.
+- `Install.ps1` and the `Register-*.ps1` scripts store absolute script paths in the Startup shortcut and in the scheduled tasks (Display Power Profile, Weekly Document Backup, EmuDeck Hash Sync Watcher, Speaker Amp Autofix, Sync Calibre). After a move those would point at files that no longer exist until Install.ps1 and the Register scripts are run again from the new location, elevated.
 - The README, the plans and `config.json` handling all name files at the repo root.
 - Decide that when the Windows machine is at hand: move with `git mv` so history follows, re-run the installers, update the docs, and test the tray and each task.
 

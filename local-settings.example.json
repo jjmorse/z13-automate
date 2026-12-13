@@ -1,4 +1,5 @@
 {
-    "KaijaBackupDestination": "\\\\NAS\\share\\Character sheets",
+    "DocumentBackupSource": "C:\\Users\\user\\Documents\\Sheet.pdf",
+    "DocumentBackupDestination": "\\\\NAS\\share\\Document backups",
     "CalibreMirrorDestination": "\\\\NAS\\share\\Calibre Library"
 }
