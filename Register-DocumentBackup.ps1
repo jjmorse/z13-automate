@@ -1,10 +1,10 @@
-# Register-KaijaSheetBackup.ps1 - create/update the weekly "Kaija Sheet Backup" task.
+# Register-DocumentBackup.ps1 - create/update the "Weekly Document Backup" task.
 # Thursdays 09:00, runs as the current user (needs their NAS credentials), not elevated.
 # StartWhenAvailable: if the PC is off/asleep at 09:00, it runs at the next opportunity.
 
 $ErrorActionPreference = 'Stop'
-$taskName = 'Kaija Sheet Backup'
-$script   = Join-Path $PSScriptRoot 'Backup-KaijaSheet.ps1'
+$taskName = 'Weekly Document Backup'
+$script   = Join-Path $PSScriptRoot 'Backup-Document.ps1'
 if (-not (Test-Path $script)) { Write-Host "STOP: missing $script" -ForegroundColor Red; exit 1 }
 
 # conhost --headless: `powershell -WindowStyle Hidden` still pops a Windows Terminal window when Terminal is the default.
@@ -17,7 +17,7 @@ $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGo
              -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 9)
 
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger `
-  -Principal $principal -Settings $settings -Description 'Weekly Kaija.pdf snapshot to the NAS if changed (Z13 Automate)' -Force | Out-Null
+  -Principal $principal -Settings $settings -Description 'Weekly snapshot of the configured document to the NAS if changed (Z13 Automate)' -Force | Out-Null
 
 $t = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
 if ($t) { Write-Host "Task '$taskName' -> $script; next run $((Get-ScheduledTaskInfo -TaskName $taskName).NextRunTime)" -ForegroundColor Green }

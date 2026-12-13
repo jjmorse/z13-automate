@@ -14,7 +14,7 @@ On a Linux install that uses TLP for power management, KDE Plasma's Power & Batt
 1. Branch `linux-power-profile` from main (done).
 2. A subagent writes the installer and README; check them with `bash -n`, `shellcheck` if present, and `--dry-run` of both modes.
 3. Add the main README entries and this plan.
-4. Commit; merge only with Josh's approval.
+4. Commit; merge only with the owner's approval.
 
 ## Not done
 

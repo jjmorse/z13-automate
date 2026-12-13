@@ -16,4 +16,4 @@ After a long sleep with a Thunderbolt dock attached, one of the dock's USB contr
 1. Branch `linux-dock-recover` from main.
 2. Copy the tool, write the public README, add the main README entries and this plan.
 3. Run the unit tests from the new location.
-4. Commit; merge only with Josh's approval.
+4. Commit; merge only with the owner's approval.

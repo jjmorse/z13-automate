@@ -1,0 +1,14 @@
+[Unit]
+Description=Connect the chosen Bluetooth headset at login, after resume, and when the adapter powers on
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/z13-headset-autoconnect
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=2
+
+[Install]
+WantedBy=graphical-session.target
