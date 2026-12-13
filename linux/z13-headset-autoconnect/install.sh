@@ -94,6 +94,7 @@ fi
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "would write $CONFIG_FILE with: ${DEVICES[*]}"
 else
+    mkdir -p "$(dirname "$CONFIG_FILE")"
     {
         echo "# Bluetooth headset(s) to connect; written by install.sh"
         for mac in "${DEVICES[@]}"; do

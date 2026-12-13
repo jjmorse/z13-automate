@@ -1,4 +1,4 @@
-"""Hermetic unit tests for z13-headset-autoconnect.py: a fake bluetoothctl runner, a fake sleep, fake monitors and a temporary config file; nothing touches Bluetooth, the system bus or the home directory."""
+"""Hermetic unit tests for z13-headset-autoconnect.py and its install.sh: a fake bluetoothctl runner, a fake sleep, fake monitors and a temporary config file, and an installer run in an empty temporary home with fake systemctl, bluetoothctl and gdbus; nothing touches Bluetooth, systemd, the system bus or the home directory."""
 
 import contextlib
 import importlib.machinery
@@ -6,12 +6,17 @@ import importlib.util
 import io
 import os
 import queue
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "z13-headset-autoconnect.py")
+INSTALLER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "install.sh")
+FAKE_TOOLS = ("systemctl", "bluetoothctl", "gdbus")
+# A fake tool: it records its name and arguments in the log file named by Z13_FAKE_LOG and does nothing else.
+FAKE_TOOL_SCRIPT = '#!/bin/sh\necho "$(basename "$0") $*" >> "$Z13_FAKE_LOG"\n'
 
 
 def load_module(name):
@@ -521,6 +526,51 @@ class MainTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 helper.main(["--no-such-option"], self.deps(FakeRunner()))
         self.assertEqual(ctx.exception.code, 2)
+
+
+class InstallerTests(unittest.TestCase):
+    """Runs install.sh with an empty temporary home and fake systemctl, bluetoothctl and gdbus first on PATH, so no real systemd or Bluetooth is reached."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = os.path.join(tmp.name, "home")
+        self.fake_bin = os.path.join(tmp.name, "bin")
+        self.log = os.path.join(tmp.name, "calls.log")
+        os.makedirs(self.home)
+        os.makedirs(self.fake_bin)
+        for tool in FAKE_TOOLS:
+            path = os.path.join(self.fake_bin, tool)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(FAKE_TOOL_SCRIPT)
+            os.chmod(path, 0o755)
+
+    def run_installer(self, *args):
+        env = dict(os.environ)
+        env["HOME"] = self.home
+        env["PATH"] = self.fake_bin + os.pathsep + env.get("PATH", "")
+        env["Z13_FAKE_LOG"] = self.log
+        return subprocess.run(["bash", INSTALLER, *args], env=env, capture_output=True, text=True, timeout=60)
+
+    def calls(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log, encoding="utf-8") as handle:
+            return handle.read().splitlines()
+
+    def test_install_writes_the_device_file_into_an_empty_home(self):
+        result = self.run_installer("--device", MAC)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = os.path.join(self.home, ".config", "z13-headset-autoconnect.conf")
+        with open(config, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), f"# Bluetooth headset(s) to connect; written by install.sh\nDEVICE={MAC}\n")
+        self.assertIn("systemctl --user restart z13-headset-autoconnect.service", self.calls())
+
+    def test_dry_run_writes_nothing_into_an_empty_home(self):
+        result = self.run_installer("--device", MAC, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(os.listdir(self.home), [])
+        self.assertEqual(self.calls(), [])
 
 
 if __name__ == "__main__":
