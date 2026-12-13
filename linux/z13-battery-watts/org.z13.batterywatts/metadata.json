@@ -1,0 +1,12 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Description": "Shows the battery's power flow in watts in the panel: positive while charging, negative while draining",
+        "Id": "org.z13.batterywatts",
+        "License": "GPL-2.0-or-later",
+        "Name": "Battery Watts",
+        "Version": "1.0",
+        "Category": "System Information"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
