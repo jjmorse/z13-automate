@@ -2,7 +2,7 @@
 
 ## Problem
 
-This repo is where Josh shares the Z13 scripts with others, and so far everything in it is Windows-only. The Z13 now also runs CachyOS, where Fn+Esc does nothing: the folio keyboard sends `KEY_FN_ESC` but the kernel's `hid-asus` driver does not toggle Fn lock for it. This adds a small Linux service for it.
+This repo is where the owner shares the Z13 scripts with others, and so far everything in it is Windows-only. The Z13 now also runs CachyOS, where Fn+Esc does nothing: the folio keyboard sends `KEY_FN_ESC` but the kernel's `hid-asus` driver does not toggle Fn lock for it. This adds a small Linux service for it.
 
 ## Fix
 
@@ -24,4 +24,4 @@ Moving the Windows scripts into `windows/` is a separate change and needs a deli
 1. Branch `linux-fnlock` from main.
 2. Copy the code, write the public README, add the main README section and this plan.
 3. Run the unit tests and the installer dry run from the new location.
-4. Commit; merge only with Josh's approval.
+4. Commit; merge only with the owner's approval.

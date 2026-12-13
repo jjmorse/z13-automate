@@ -25,4 +25,4 @@ Extend `linux/z13-vkeyboard-follow/` (a user service that already follows tablet
 
 ## Validation
 
-Hermetic unit tests (fake `/proc` tree, fake bus, fake clock and scheduler; nothing touches the real bus or processes). Then the orchestrator installs the service, restarts it, and checks a live restart on detach while Josh is in tablet mode. Rollback: `bash linux/z13-vkeyboard-follow/install.sh --uninstall`, or set `Z13_VKEYBOARD_RESTART=0` in a drop-in.
+Hermetic unit tests (fake `/proc` tree, fake bus, fake clock and scheduler; nothing touches the real bus or processes). Then the orchestrator installs the service, restarts it, and checks a live restart on detach while the owner is in tablet mode. Rollback: `bash linux/z13-vkeyboard-follow/install.sh --uninstall`, or set `Z13_VKEYBOARD_RESTART=0` in a drop-in.
