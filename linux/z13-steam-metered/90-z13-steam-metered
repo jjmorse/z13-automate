@@ -1,0 +1,9 @@
+#!/bin/sh
+# NetworkManager dispatcher: re-checks the Steam block when a connection changes. Installed as /etc/NetworkManager/dispatcher.d/90-z13-steam-metered.
+# NetworkManager passes the interface as $1 and the action as $2.
+case "$2" in
+    up|down|connectivity-change|dhcp4-change)
+        systemctl start --no-block z13-steam-metered.service
+        ;;
+esac
+exit 0

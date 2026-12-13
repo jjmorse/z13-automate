@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the Steam metered-network block every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+Unit=z13-steam-metered.service
+
+[Install]
+WantedBy=timers.target
