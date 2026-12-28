@@ -11,6 +11,7 @@ Windows automation and maintenance scripts for the **ASUS ROG Flow Z13 (GZ302EA)
 - **EmuDeck Cloud Sync fix** — after each ES-DE session, refresh EmuDeck's per-emulator cloud `.hash` files so the Steam Deck actually downloads saves made on this PC (EmuDeck for Windows never updates them).
 - **Weekly document backup** — every Thursday 9:00 AM, snapshot the file set as `DocumentBackupSource` to the NAS as `<base name> YYYY.MM.DD<extension>` (previous Wednesday's date), only when it changed.
 - **Linux Fn lock** — on Linux, makes Fn+Esc toggle the function row between media keys and F-keys on the folio keyboard (a systemd service). See `linux/z13-fnlock/README.md`.
+- **Linux keyboard backlight restore** — on Linux with KDE Plasma on Wayland, turns the folio keyboard backlight back on after a resume from sleep or a lid open when it reads 0. See `linux/z13-kbd-backlight/README.md`.
 - **Linux dock recovery** — on Linux, brings a Thunderbolt dock's USB controllers back after a long sleep and restores the monitor layout by monitor identity when connector names change after a replug (two systemd services). See `linux/z13-dock-recover/README.md`.
 - **Linux power profile slider** — on Linux with TLP, brings back KDE's Power Mode slider (Performance, Balanced, Power Saver) in the Power & Battery popover by installing `tlp-pd` in place of `power-profiles-daemon`. See `linux/z13-power-profile/README.md`.
 - **Linux game power profile** — on Linux with TLP and `tlp-pd`, switches KDE's power profile to Performance while chosen Steam games run on AC power, and back when the game exits or the charger is unplugged. See `linux/z13-game-profile/README.md`.
@@ -20,7 +21,6 @@ Windows automation and maintenance scripts for the **ASUS ROG Flow Z13 (GZ302EA)
 - **Linux tablet-mode panel** — on Linux with KDE Plasma 6, makes the laptop's panel taller for touch while the keyboard folio is detached and the laptop is the only screen, and puts the saved height back when either changes. See `linux/z13-tablet-panel/README.md`.
 - **Linux battery watts widget** — on Linux with KDE Plasma 6, a panel widget that shows the battery's power flow in watts, `42 W` while charging and `-16 W` while draining. See `linux/z13-battery-watts/README.md`.
 - **Linux headset auto-connect** — on Linux with BlueZ, connects a chosen Bluetooth headset at login, after resume and when the adapter powers on, so it joins without opening the Bluetooth menu. See `linux/z13-headset-autoconnect/README.md`.
-- **Linux keyboard backlight restore** — on Linux with KDE Plasma on Wayland, turns the folio keyboard backlight back on after a resume from sleep or a lid open when it reads 0. See `linux/z13-kbd-backlight/README.md`.
 
 ## Quick start (display/power automation)
 
