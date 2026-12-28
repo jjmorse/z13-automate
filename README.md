@@ -21,6 +21,7 @@ Windows automation and maintenance scripts for the **ASUS ROG Flow Z13 (GZ302EA)
 - **Linux tablet-mode panel** — on Linux with KDE Plasma 6, makes the laptop's panel taller for touch while the keyboard folio is detached and the laptop is the only screen, and puts the saved height back when either changes. See `linux/z13-tablet-panel/README.md`.
 - **Linux battery watts widget** — on Linux with KDE Plasma 6, a panel widget that shows the battery's power flow in watts, `42 W` while charging and `-16 W` while draining. See `linux/z13-battery-watts/README.md`.
 - **Linux headset auto-connect** — on Linux with BlueZ, connects a chosen Bluetooth headset at login, after resume and when the adapter powers on, so it joins without opening the Bluetooth menu. See `linux/z13-headset-autoconnect/README.md`.
+- **Linux brightness profile sync** — on Linux with KDE Plasma 6, sets the built-in screen to the level of KDE's current power profile at login and after each wake, so a level left over from another profile does not stick. See `linux/z13-brightness-sync/README.md`.
 
 ## Quick start (display/power automation)
 
@@ -155,6 +156,7 @@ Everything above is Windows-only. The Linux scripts live under `linux/`, one fol
 | `linux/z13-vkeyboard-follow/` | Keeps Plasma's own touch keyboard, Plasma Keyboard, hidden while the keyboard folio is attached and shows it for touch when the folio is detached. A small user service follows KWin's tablet-mode flag and sets KWin's virtual keyboard mode to match. Install with `bash linux/z13-vkeyboard-follow/install.sh`. See its README. |
 | `linux/z13-battery-watts/` | A Plasma 6 panel widget that shows the battery's power flow in watts, positive while charging and negative while draining, read from BAT0 every 2 s. Install with `bash linux/z13-battery-watts/install.sh`, then add it to a panel yourself. See its README. |
 | `linux/z13-headset-autoconnect/` | Connects a chosen Bluetooth headset at login, after resume and when the adapter powers on, so it joins without opening the Bluetooth menu. It tries up to three times per device, and does nothing while the adapter is off. Install with `bash linux/z13-headset-autoconnect/install.sh --device <MAC>`. See its README. |
+| `linux/z13-brightness-sync/` | Sets the built-in screen to the level that KDE's current power profile asks for in `powerdevilrc`, at login and after each wake. It fixes a low level from one profile, such as 30% from LowBattery, that stays after the charger is plugged in and the laptop wakes. Install with `bash linux/z13-brightness-sync/install.sh`. See its README. |
 
 ## How the automation triggers
 
