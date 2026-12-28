@@ -17,12 +17,12 @@ The repo is public but its files and git history contain personal details: a Win
 
 - Back up the repo, then rewrite every commit on every branch to replace the remaining names, paths and the private repo name with placeholders and the author emails with the noreply address.
 - Verify with a search across all commits that nothing is left, then replace the local repo with the rewritten one.
-- Force-push `main` to GitHub, only with Josh's approval. Ask GitHub support to drop cached copies of the old commits.
+- Force-push `main` to GitHub, only with the owner's approval. Ask GitHub support to drop cached copies of the old commits.
 
 ## Steps
 
 1. Branch `anonymize-paths` from main (done).
 2. Edit the scripts, README and plans; add the example settings file and the `.gitignore` entry; document the settings file in the README.
 3. Check that no personal details remain in the files.
-4. Josh creates `local-settings.json` on Windows and runs the scripts' dry runs to confirm they still work.
-5. Merge only with Josh's approval, then start phase 2.
+4. the owner creates `local-settings.json` on Windows and runs the scripts' dry runs to confirm they still work.
+5. Merge only with the owner's approval, then start phase 2.

@@ -15,4 +15,4 @@ The helper only treats an inhibition as Claude's when its app is exactly `/usr/b
 
 ## Install and verify
 
-Josh runs the folder's `install.sh` (it restarts the service). Then `~/.local/bin/z13-claude-idle-sleep --explain` should no longer say "blocked by /usr/lib/claude-desktop/claude-desktop".
+The owner runs the folder's `install.sh` (it restarts the service). Then `~/.local/bin/z13-claude-idle-sleep --explain` should no longer say "blocked by /usr/lib/claude-desktop/claude-desktop".
