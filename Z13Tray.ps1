@@ -224,7 +224,7 @@ $timer.Start()
 
 # React to AC/DC changes immediately instead of waiting on the scheduled task,
 # which can be killed mid-run before it applies (see
-# plans\fix-power-profile-reconcile.md). SystemEvents.PowerModeChanged is a
+# plans\001 - fix-power-profile-reconcile.md). SystemEvents.PowerModeChanged is a
 # static .NET event, not an instance event, so it is not subscribed with
 # Register-ObjectEvent; instead the scriptblock is cast directly to the
 # delegate type and hooked via the add_/remove_ accessor methods.

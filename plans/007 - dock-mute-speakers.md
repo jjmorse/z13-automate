@@ -22,7 +22,7 @@ When the Z13 is plugged into the CalDigit TS3 Plus dock, mute the built-in speak
 3. Hook `Invoke-Z13DockAudio` into the tray timer and the tray start-up, add the menu item and status text.
 4. Add the three keys to `config.json` and document them in `README.md`.
 5. Test without disturbing the live tray: parse-check, then exercise the functions in a throwaway PowerShell session, restoring the original mute state afterwards.
-6. Commit on the branch. Merge and push only with Josh's approval. The running tray needs a restart to pick up the change.
+6. Commit on the branch. Merge and push only with the owner's approval. The running tray needs a restart to pick up the change.
 
 ## Rollback
 
