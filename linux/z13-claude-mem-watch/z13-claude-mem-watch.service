@@ -1,0 +1,6 @@
+[Unit]
+Description=Warn when Claude Desktop's RAM and swap use passes a threshold
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/z13-claude-mem-watch
