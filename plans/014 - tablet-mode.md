@@ -19,7 +19,7 @@ Make the Z13 comfortable with the keyboard folio detached. Tracks: (A) on-screen
 ## Track A: on-screen keyboard in Electron apps
 
 1. ChatGPT: `~/.config/chatgpt-flags.conf` with `--ozone-platform=wayland`, `--enable-wayland-ime`, `--wayland-text-input-version=3` (done; needs an app restart to take effect).
-2. Claude Desktop: no flags file. Option: a `~/.local/share/applications/com.anthropic.Claude.desktop` `Exec=` override carrying the same flags. Needs Josh's approval and a full quit of Claude first.
+2. Claude Desktop: no flags file. Option: a `~/.local/share/applications/com.anthropic.Claude.desktop` `Exec=` override carrying the same flags. Needs the owner's approval and a full quit of Claude first.
 3. Document the Electron flags in the `linux/z13-onscreen-keyboard/` README.
 
 ## Track B: Plasma Mobile session
@@ -30,7 +30,7 @@ Make the Z13 comfortable with the keyboard folio detached. Tracks: (A) on-screen
 
 ## Track C: swipe-up keyboard (KWin script)
 
-New package `linux/z13-swipe-keyboard/`: a KWin script (KPackage `KWin/Script`, JavaScript) that registers a touch screen edge on the bottom edge with `registerTouchScreenEdge` and, on the swipe, calls `forceActivate` on `/VirtualKeyboard` through `callDBus`. User-level install with `kpackagetool6`, enabled through `kwriteconfig6` in `kwinrc` `[Plugins]`, then reloaded. `install.sh` with `--dry-run`, `--uninstall`, `-h|--help`; refuses to run as root; hermetic tests; README. No input-group access, no extra packages. The edge constant name, and whether `forceActivate` shows the keyboard while the mode is 0, are verified on the real touchscreen by Josh.
+New package `linux/z13-swipe-keyboard/`: a KWin script (KPackage `KWin/Script`, JavaScript) that registers a touch screen edge on the bottom edge with `registerTouchScreenEdge` and, on the swipe, calls `forceActivate` on `/VirtualKeyboard` through `callDBus`. User-level install with `kpackagetool6`, enabled through `kwriteconfig6` in `kwinrc` `[Plugins]`, then reloaded. `install.sh` with `--dry-run`, `--uninstall`, `-h|--help`; refuses to run as root; hermetic tests; README. No input-group access, no extra packages. The edge constant name, and whether `forceActivate` shows the keyboard while the mode is 0, are verified on the real touchscreen by the owner.
 
 ## Track D: touch-friendly taskbar
 
@@ -38,4 +38,4 @@ New package `linux/z13-tablet-panel/`: a user service (Python 3, PyGObject, hous
 
 ## Validation
 
-Unit tests are hermetic (no real KWin, no `kwriteconfig6` against the real config). Then the orchestrator installs and loads the script, and Josh checks the swipe on the touchscreen. Rollback: `bash linux/z13-swipe-keyboard/install.sh --uninstall`.
+Unit tests are hermetic (no real KWin, no `kwriteconfig6` against the real config). Then the orchestrator installs and loads the script, and the owner checks the swipe on the touchscreen. Rollback: `bash linux/z13-swipe-keyboard/install.sh --uninstall`.

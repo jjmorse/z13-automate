@@ -16,4 +16,4 @@ The built-in speakers go silent while Windows still shows audio playing. The "Ci
 
 1. Branch `speaker-amp-autofix` from main.
 2. Write both scripts; register (UAC); run the task once and confirm the log.
-3. Document in README; commit; merge only with Josh's approval.
+3. Document in README; commit; merge only with the owner's approval.
